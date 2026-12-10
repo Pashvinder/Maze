@@ -54,6 +54,7 @@ async function boot() {
   const fpsBadge = document.getElementById('fpsBadge');
 
   const soundHudBtn = document.getElementById('soundHudBtn');
+  const controlsHudBtn = document.getElementById('controlsHudBtn');
   const hintBtn = document.getElementById('hintBtn');
   const cameraBtn = document.getElementById('cameraBtn');
   const pauseBtn = document.getElementById('pauseBtn');
@@ -112,8 +113,12 @@ async function boot() {
   const pauseRestartBtn = document.getElementById('pauseRestartBtn');
   const pauseGraphicsBtn = document.getElementById('pauseGraphicsBtn');
   const pauseSoundBtn = document.getElementById('pauseSoundBtn');
+  const pauseControlsBtn = document.getElementById('pauseControlsBtn');
   const pauseModeBtn = document.getElementById('pauseModeBtn');
   const pauseMenuBtn = document.getElementById('pauseMenuBtn');
+
+  const controlsOverlay = document.getElementById('controlsOverlay');
+  const controlsCloseBtn = document.getElementById('controlsCloseBtn');
 
   const loadingOverlay = document.getElementById('loadingOverlay');
   const loadingLabel = document.getElementById('loadingLabel');
@@ -190,9 +195,19 @@ async function boot() {
   let toastTimer = null;
   let activePlayMs = 0;
   let isPaused = false;
+  let isControlsOpen = false;
   let isOnGameScreen = false;
   let isTransitioning = false;
+  let hintInFlight = false;
+  let replayToggleInFlight = false;
+  let lastMoveErrorToastMs = 0;
   let victoryDelayTimer = null;
+  let lastRenderW = 0;
+  let lastRenderH = 0;
+  let lastRenderDpr = 0;
+  let lastComposerW = 0;
+  let lastComposerH = 0;
+  let lastComposerDpr = 0;
   let lastDrawCalls = 0;
   let lastTriangles = 0;
   let fpsSmoothed = 60;
@@ -279,6 +294,13 @@ async function boot() {
       },
       onBlockedMove() {
         soundManager.playWallBump();
+      },
+      onMoveError(err) {
+        const nowMs = performance.now();
+        if (nowMs - lastMoveErrorToastMs > 2400) {
+          lastMoveErrorToastMs = nowMs;
+          showToast(`Move failed: ${err?.message || 'Server error'}`, 2800);
+        }
       },
       onSessionUpdate(nextSession, moveResult) {
         currentSession = nextSession;
@@ -543,19 +565,48 @@ async function boot() {
     loadingLabel
   });
 
-  function applyGraphicsPreset(preset) {
-    const normalized = appState.setGraphicsPreset(preset);
-    const dpr = normalized === 'high'
-      ? Math.min(window.devicePixelRatio || 1, 2)
-      : 1;
+  function getTargetDpr(preset) {
+    if (preset !== 'high') return 1;
+    const maze = appState.state.currentMaze;
+    const isMazeStage = stageController && stageController.getMode() === 'maze';
+    const isLargeMaze = isMazeStage && maze && (maze.rows >= 15 || maze.cols >= 15);
+    return Math.min(window.devicePixelRatio || 1, isLargeMaze ? 1.5 : 2);
+  }
 
+  function syncRendererResolution() {
+    const preset = appState.state.graphicsPreset;
     const w = window.innerWidth;
     const h = Math.max(1, window.innerHeight);
+    const dpr = getTargetDpr(preset);
+    const maze = appState.state.currentMaze;
+    const isMazeStage = stageController && stageController.getMode() === 'maze';
+    const isLargeMaze = Boolean(isMazeStage && maze && (maze.rows >= 15 || maze.cols >= 15));
+    biomeManager.setLargeMazeShadow(isLargeMaze);
 
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(w, h, false);
-    composer.setPixelRatio(dpr);
-    composer.setSize(w, h);
+    if (w !== lastRenderW || h !== lastRenderH || dpr !== lastRenderDpr) {
+      lastRenderW = w;
+      lastRenderH = h;
+      lastRenderDpr = dpr;
+      renderer.setPixelRatio(dpr);
+      renderer.setSize(w, h, false);
+    }
+
+    if (preset === 'high' && (w !== lastComposerW || h !== lastComposerH || dpr !== lastComposerDpr)) {
+      lastComposerW = w;
+      lastComposerH = h;
+      lastComposerDpr = dpr;
+      composer._pixelRatio = dpr;
+      composer.setSize(w, h);
+      // Run UnrealBloomPass at half resolution so 20x20 mazes maintain smooth 50-60 FPS
+      const bloomW = Math.max(1, Math.floor((w * dpr) * 0.5));
+      const bloomH = Math.max(1, Math.floor((h * dpr) * 0.5));
+      bloomPass.setSize(bloomW, bloomH);
+    }
+  }
+
+  function applyGraphicsPreset(preset) {
+    const normalized = appState.setGraphicsPreset(preset);
+    syncRendererResolution();
 
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = normalized === 'high'
@@ -563,6 +614,7 @@ async function boot() {
       : THREE.BasicShadowMap;
 
     biomeManager.setGraphicsPreset(normalized);
+    mazeRenderer.setGraphicsPreset(normalized);
     pauseGraphicsBtn.textContent = `Graphics: ${normalized === 'high' ? 'High' : 'Low'}`;
     pauseGraphicsBtn.classList.toggle('is-active', normalized === 'high');
   }
@@ -623,6 +675,22 @@ async function boot() {
     syncBiomeAmbience();
   }
 
+  function syncPlayerInputEnabled() {
+    const playActive = isOnGameScreen &&
+      activeGameView === 'play' &&
+      !isPaused &&
+      !isControlsOpen &&
+      (!currentSession || !currentSession.completed);
+    playerController.setInputEnabled(playActive);
+  }
+
+  function setControlsOpen(open) {
+    isControlsOpen = Boolean(open);
+    controlsOverlay.classList.toggle('is-hidden', !isControlsOpen);
+    syncPlayerInputEnabled();
+    syncBiomeAmbience();
+  }
+
   function setPaused(paused) {
     if (screenManager.getCurrentScreen() !== 'game') {
       isPaused = false;
@@ -632,8 +700,7 @@ async function boot() {
     }
     isPaused = Boolean(paused);
     pauseOverlay.classList.toggle('is-hidden', !isPaused);
-    const playActive = activeGameView === 'play' && !isPaused && (!currentSession || !currentSession.completed);
-    playerController.setInputEnabled(playActive);
+    syncPlayerInputEnabled();
     syncBiomeAmbience();
   }
 
@@ -693,10 +760,10 @@ async function boot() {
       pathVisualizer.clearAll();
 
       await screenManager.goTo('game', { force: true });
-      stageController.setMode('maze');
+      syncRendererResolution();
       playerController.setCameraMode('follow');
       playerController.syncSession(session, { playFlyover });
-      playerController.setInputEnabled(true);
+      syncPlayerInputEnabled();
 
       minimap.resetSession(session);
       minimap.updateState({
@@ -750,7 +817,7 @@ async function boot() {
       mazeRenderer.applyBiome(world);
 
       await screenManager.goTo('game', { force: true });
-      stageController.setMode('maze');
+      syncRendererResolution();
 
       buildSolveDirectionFeed(res.result?.directions || [], algo);
       const snapshot = playbackController.startAutoSolve({ maze, algo, solveData: res });
@@ -789,6 +856,7 @@ async function boot() {
     try {
       const maze = appState.state.currentMaze || await api.getMaze();
       appState.setCurrentMaze(maze);
+      const raceData = await api.raceMaze();
 
       currentSession = null;
       timerReadout.textContent = '--:--';
@@ -797,9 +865,13 @@ async function boot() {
       mazeRenderer.applyBiome(world);
 
       await screenManager.goTo('game', { force: true });
-      stageController.setMode('maze');
+      syncRendererResolution();
 
-      const snapshot = await raceController.startRace({ maze, heroId: hero.modelId });
+      const snapshot = await raceController.startRace({
+        maze,
+        heroId: hero.modelId,
+        raceData
+      });
       if (snapshot) {
         appState.setLastResult({ type: 'race', data: snapshot.raceData });
         syncRaceHud(snapshot);
@@ -844,7 +916,7 @@ async function boot() {
       mazeRenderer.applyBiome(world);
 
       await screenManager.goTo('game', { force: true });
-      stageController.setMode('maze');
+      syncRendererResolution();
 
       const snapshot = await playbackController.startGhostReplay({
         maze: session.maze,
@@ -901,7 +973,7 @@ async function boot() {
       pathVisualizer.setPathCells(moveHistory, 'player');
 
       await screenManager.goTo('game', { force: true });
-      stageController.setMode('maze');
+      syncRendererResolution();
       playerController.setPreviewOverview(session.maze);
       playerController.heroGroup.visible = false;
 
@@ -950,6 +1022,8 @@ async function boot() {
 
   async function triggerHint() {
     if (
+      hintInFlight ||
+      isControlsOpen ||
       screenManager.getCurrentScreen() !== 'game' ||
       isPaused ||
       activeGameView !== 'play' ||
@@ -960,6 +1034,8 @@ async function boot() {
       return;
     }
 
+    hintInFlight = true;
+    hintBtn.disabled = true;
     try {
       const res = await api.requestHint();
       if (res && res.hint) {
@@ -977,6 +1053,9 @@ async function boot() {
       }
     } catch (err) {
       showToast(`Hint unavailable: ${err.message}`, 2400);
+    } finally {
+      hintInFlight = false;
+      hintBtn.disabled = false;
     }
   }
 
@@ -989,6 +1068,7 @@ async function boot() {
     onSelectWorld: selectWorld,
     onToggleGraphics: () => applyGraphicsPreset(appState.state.graphicsPreset === 'high' ? 'low' : 'high'),
     onToggleSound: () => toggleSoundMuted(),
+    onOpenControls: () => setControlsOpen(true),
     showToast
   });
 
@@ -1054,6 +1134,7 @@ async function boot() {
     onEnter(prevId) {
       playerController.setInputEnabled(false);
       stageController.setMode('showcase', { behavior: 'orbit', snap: prevId === null });
+      syncRendererResolution();
       menuScreen.sync();
     }
   });
@@ -1063,6 +1144,7 @@ async function boot() {
     onEnter(prevId) {
       playerController.setInputEnabled(false);
       stageController.setMode('showcase', { behavior: 'turntable', resetYaw: prevId === 'menu' });
+      syncRendererResolution();
       heroScreen.sync();
     }
   });
@@ -1072,6 +1154,7 @@ async function boot() {
     async onEnter() {
       playerController.setInputEnabled(false);
       stageController.setMode('showcase', { behavior: 'orbit' });
+      syncRendererResolution();
       await setupScreen.onEnter();
     }
   });
@@ -1081,6 +1164,7 @@ async function boot() {
     onEnter() {
       playerController.setInputEnabled(false);
       stageController.setMode('showcase', { behavior: 'orbit' });
+      syncRendererResolution();
       modeScreen.sync();
     }
   });
@@ -1091,8 +1175,8 @@ async function boot() {
       isOnGameScreen = true;
       document.body.classList.add('is-game-screen');
       stageController.setMode('maze');
-      const isPlay = activeGameView === 'play';
-      playerController.setInputEnabled(isPlay && !isPaused);
+      syncRendererResolution();
+      syncPlayerInputEnabled();
       updateHudTelemetry();
       syncBiomeAmbience();
     },
@@ -1143,6 +1227,7 @@ async function boot() {
 
   // Screen 4 HUD & Pause controls
   soundHudBtn.addEventListener('click', () => toggleSoundMuted());
+  controlsHudBtn.addEventListener('click', () => setControlsOpen(!isControlsOpen));
   hintBtn.addEventListener('click', triggerHint);
   cameraBtn.addEventListener('click', () => {
     if (isPaused) return;
@@ -1209,9 +1294,17 @@ async function boot() {
 
   // Ghost Replay HUD Controls
   replayOptimalToggle.addEventListener('click', async () => {
-    const cur = playbackController.getSnapshot();
-    const next = await playbackController.setShowOptimalGhost(!cur.showOptimalGhost);
-    syncReplayHud(next);
+    if (replayToggleInFlight) return;
+    replayToggleInFlight = true;
+    replayOptimalToggle.disabled = true;
+    try {
+      const cur = playbackController.getSnapshot();
+      const next = await playbackController.setShowOptimalGhost(!cur.showOptimalGhost);
+      syncReplayHud(next);
+    } finally {
+      replayToggleInFlight = false;
+      replayOptimalToggle.disabled = false;
+    }
   });
   replayPlayPauseBtn.addEventListener('click', () => {
     playbackController.togglePaused();
@@ -1248,6 +1341,7 @@ async function boot() {
     applyGraphicsPreset(appState.state.graphicsPreset === 'high' ? 'low' : 'high');
   });
   pauseSoundBtn.addEventListener('click', () => toggleSoundMuted());
+  pauseControlsBtn.addEventListener('click', () => setControlsOpen(true));
   pauseModeBtn.addEventListener('click', () => {
     setPaused(false);
     screenManager.goTo('mode');
@@ -1257,7 +1351,14 @@ async function boot() {
     screenManager.goTo('menu');
   });
 
-  // Global hotkeys (M across app; Escape, H, C, Space in-game)
+  controlsCloseBtn.addEventListener('click', () => setControlsOpen(false));
+  controlsOverlay.addEventListener('click', (e) => {
+    if (e.target === controlsOverlay) {
+      setControlsOpen(false);
+    }
+  });
+
+  // Global hotkeys (M, ?, Escape across app; H, C, Space in-game)
   window.addEventListener('keydown', (e) => {
     const target = e.target;
     const tag = target && target.tagName ? target.tagName.toLowerCase() : '';
@@ -1266,13 +1367,23 @@ async function boot() {
     if (e.repeat) return;
 
     const k = e.key.toLowerCase();
+    if (e.key === '?') {
+      e.preventDefault();
+      setControlsOpen(!isControlsOpen);
+      return;
+    }
     if (k === 'm') {
       e.preventDefault();
       toggleSoundMuted({ showFeedback: true });
       return;
     }
+    if (k === 'escape' && isControlsOpen) {
+      e.preventDefault();
+      setControlsOpen(false);
+      return;
+    }
 
-    if (screenManager.getCurrentScreen() !== 'game') return;
+    if (screenManager.getCurrentScreen() !== 'game' || isControlsOpen) return;
 
     if (k === 'escape') {
       e.preventDefault();
@@ -1304,8 +1415,9 @@ async function boot() {
     const h = Math.max(1, window.innerHeight);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    applyGraphicsPreset(appState.state.graphicsPreset);
+    syncRendererResolution();
     minimap.markDirty();
+    resultScreen.onResize();
   });
 
   // Boot single WebGLRenderer, Showcase Stage, saved Hero, and Main Menu
@@ -1322,8 +1434,8 @@ async function boot() {
   try {
     const initialMaze = await api.getMaze();
     appState.setCurrentMaze(initialMaze);
-  } catch {
-    // Will fetch or generate when entering Setup
+  } catch (err) {
+    showToast(`Server check failed: ${err.message}`, 3200);
   }
 
   await screenManager.goTo('menu', { force: true });
@@ -1347,6 +1459,12 @@ async function boot() {
         soundVolume: soundManager.getVolume(),
         soundUnlocked: soundManager.isUnlocked(),
         isPaused,
+        isControlsOpen,
+        dpr: renderer.getPixelRatio(),
+        memory: {
+          geometries: renderer.info.memory.geometries,
+          textures: renderer.info.memory.textures
+        },
         mazeConfig: { ...appState.state.mazeConfig },
         mode: { ...appState.state.mode },
         cameraMode: playerController.getCameraMode(),

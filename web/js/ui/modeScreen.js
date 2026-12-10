@@ -109,6 +109,7 @@ export function createModeScreen({
   const algoBtns = Array.from(container.querySelectorAll('[data-solve-algo]'));
   const backBtn = container.querySelector('#modeBackBtn');
   const launchBtn = container.querySelector('#modeLaunchBtn');
+  let isLaunching = false;
 
   function sync() {
     const { hero, world, mazeConfig, mode } = appState.state;
@@ -135,6 +136,9 @@ export function createModeScreen({
     algoBtns.forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.solveAlgo === mode.algo);
     });
+
+    launchBtn.disabled = isLaunching;
+    backBtn.disabled = isLaunching;
   }
 
   modeSelectBtns.forEach((btn) => {
@@ -161,8 +165,21 @@ export function createModeScreen({
     });
   });
 
-  backBtn.addEventListener('click', () => screenManager.goTo('setup'));
-  launchBtn.addEventListener('click', () => onLaunch());
+  backBtn.addEventListener('click', () => {
+    if (isLaunching) return;
+    screenManager.goTo('setup');
+  });
+  launchBtn.addEventListener('click', async () => {
+    if (isLaunching) return;
+    isLaunching = true;
+    sync();
+    try {
+      await onLaunch();
+    } finally {
+      isLaunching = false;
+      sync();
+    }
+  });
 
   appState.subscribe(() => sync());
   sync();

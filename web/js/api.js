@@ -18,12 +18,20 @@ async function requestJson(url, options = {}) {
       : JSON.stringify(options.body);
   }
 
-  const response = await fetch(url, fetchOptions);
+  let response;
+  try {
+    response = await fetch(url, fetchOptions);
+  } catch {
+    const err = new Error('Unable to reach server. Verify MazeQuest 3D server is running.');
+    err.status = 0;
+    throw err;
+  }
+
   let data = null;
   try {
     data = await response.json();
   } catch (parseErr) {
-    const err = new Error(`Invalid JSON response from ${url} (HTTP ${response.status})`);
+    const err = new Error(`Invalid response from ${url} (HTTP ${response.status})`);
     err.status = response.status;
     throw err;
   }

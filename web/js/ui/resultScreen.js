@@ -198,7 +198,27 @@ export function createResultScreen({
   onStartGhostReplay,
   onCompare3D
 }) {
+  let activePlaySession = null;
+  let isLaunching = false;
+
+  async function runGuardedAction(fn) {
+    if (isLaunching || !fn) return;
+    isLaunching = true;
+    const actionBtns = Array.from(container.querySelectorAll('.result-actions button'));
+    actionBtns.forEach((b) => { b.disabled = true; });
+    try {
+      await fn();
+    } finally {
+      isLaunching = false;
+      // Restore non-permanently-disabled buttons if still on result screen
+      if (!container.classList.contains('is-hidden')) {
+        sync();
+      }
+    }
+  }
+
   function renderPlayResult(session) {
+    activePlaySession = session;
     const { hero, world, mazeConfig } = appState.state;
     const playerName = (session && session.playerName) || hero.name || 'Explorer';
     const heroLabel = HERO_LABELS[hero.modelId] || 'Knight';
@@ -327,25 +347,28 @@ export function createResultScreen({
 
     const ghostBtn = container.querySelector('#resultGhostBtn');
     if (ghostBtn && canGhostReplay) {
-      ghostBtn.addEventListener('click', () => {
-        if (onStartGhostReplay) onStartGhostReplay(session);
-      });
+      ghostBtn.addEventListener('click', () => runGuardedAction(() => onStartGhostReplay && onStartGhostReplay(session)));
     }
 
     const compare3dBtn = container.querySelector('#resultCompare3dBtn');
     if (compare3dBtn && canCompare3D) {
-      compare3dBtn.addEventListener('click', () => {
-        if (onCompare3D) onCompare3D(session);
-      });
+      compare3dBtn.addEventListener('click', () => runGuardedAction(() => onCompare3D && onCompare3D(session)));
     }
 
-    container.querySelector('#resultReplayBtn').addEventListener('click', () => onReplaySameMaze());
-    container.querySelector('#resultSetupBtn').addEventListener('click', () => screenManager.goTo('setup'));
-    container.querySelector('#resultLeaderboardBtn').addEventListener('click', () => screenManager.goTo('stats'));
-    container.querySelector('#resultMenuBtn').addEventListener('click', () => screenManager.goTo('menu'));
+    container.querySelector('#resultReplayBtn').addEventListener('click', () => runGuardedAction(() => onReplaySameMaze()));
+    container.querySelector('#resultSetupBtn').addEventListener('click', () => {
+      if (!isLaunching) screenManager.goTo('setup');
+    });
+    container.querySelector('#resultLeaderboardBtn').addEventListener('click', () => {
+      if (!isLaunching) screenManager.goTo('stats');
+    });
+    container.querySelector('#resultMenuBtn').addEventListener('click', () => {
+      if (!isLaunching) screenManager.goTo('menu');
+    });
   }
 
   function renderSolveResult(payload) {
+    activePlaySession = null;
     const { hero, world, mazeConfig } = appState.state;
     const algo = String(payload.algo || payload.data?.result?.algorithmName || 'BFS').toUpperCase();
     const res = payload.data?.result || {};
@@ -405,19 +428,21 @@ export function createResultScreen({
     `;
 
     container.querySelector('#solveResultWatchBtn').addEventListener('click', () => {
-      if (onWatchSolveAgain) onWatchSolveAgain(algo);
+      runGuardedAction(() => onWatchSolveAgain && onWatchSolveAgain(algo));
     });
     container.querySelector('#solveResultPlayBtn').addEventListener('click', () => {
-      if (onPlaySameMaze) onPlaySameMaze();
-      else onReplaySameMaze();
+      runGuardedAction(() => (onPlaySameMaze ? onPlaySameMaze() : onReplaySameMaze()));
     });
     container.querySelector('#solveResultRaceBtn').addEventListener('click', () => {
-      if (onRunRace) onRunRace();
+      runGuardedAction(() => onRunRace && onRunRace());
     });
-    container.querySelector('#solveResultSetupBtn').addEventListener('click', () => screenManager.goTo('setup'));
+    container.querySelector('#solveResultSetupBtn').addEventListener('click', () => {
+      if (!isLaunching) screenManager.goTo('setup');
+    });
   }
 
   function renderRaceResult(payload) {
+    activePlaySession = null;
     const { hero, world, mazeConfig } = appState.state;
     const bfs = payload.data?.bfs || {};
     const dfs = payload.data?.dfs || {};
@@ -498,14 +523,25 @@ export function createResultScreen({
     `;
 
     container.querySelector('#raceResultAgainBtn').addEventListener('click', () => {
-      if (onRunRace) onRunRace();
+      runGuardedAction(() => onRunRace && onRunRace());
     });
     container.querySelector('#raceResultPlayBtn').addEventListener('click', () => {
-      if (onPlaySameMaze) onPlaySameMaze();
-      else onReplaySameMaze();
+      runGuardedAction(() => (onPlaySameMaze ? onPlaySameMaze() : onReplaySameMaze()));
     });
-    container.querySelector('#raceResultSetupBtn').addEventListener('click', () => screenManager.goTo('setup'));
-    container.querySelector('#raceResultMenuBtn').addEventListener('click', () => screenManager.goTo('menu'));
+    container.querySelector('#raceResultSetupBtn').addEventListener('click', () => {
+      if (!isLaunching) screenManager.goTo('setup');
+    });
+    container.querySelector('#raceResultMenuBtn').addEventListener('click', () => {
+      if (!isLaunching) screenManager.goTo('menu');
+    });
+  }
+
+  function onResize() {
+    if (!activePlaySession || container.classList.contains('is-hidden')) return;
+    const compareCanvas = container.querySelector('#resultCompareCanvas');
+    if (compareCanvas) {
+      drawComparisonCanvas(compareCanvas, activePlaySession);
+    }
   }
 
   function sync() {
@@ -524,6 +560,7 @@ export function createResultScreen({
 
   return {
     onEnter: sync,
+    onResize,
     sync
   };
 }

@@ -136,8 +136,9 @@ export function createRaceController({
 
   function positionRunnerAtCell(runner, cell, yaw) {
     if (!runner || !cell) return;
-    const center = mazeRenderer.getCellCenter(cell.row, cell.col);
-    runner.worldPos.set(center.x + runner.offset, 0, center.z + runner.offset);
+    mazeRenderer.getCellCenter(cell.row, cell.col, runner.worldPos);
+    runner.worldPos.x += runner.offset;
+    runner.worldPos.z += runner.offset;
     runner.floatRow = cell.row;
     runner.floatCol = cell.col;
     runner.yaw = yaw;
@@ -302,16 +303,16 @@ export function createRaceController({
     emitStateChange();
   }
 
-  async function startRace({ maze, heroId = 'knight' }) {
+  async function startRace({ maze, heroId = 'knight', raceData: prefetchedData = null }) {
     stop();
 
     const token = ++raceToken;
     const bfsHeroId = heroId || 'knight';
     const dfsHeroId = bfsHeroId === 'knight' ? 'ranger' : 'knight';
 
-    // Fetch live /api/race data and load both 3D runners simultaneously
+    // Load both 3D runners simultaneously (and fetch /api/race if not already prefetched)
     const [data, bfsHero, dfsHero] = await Promise.all([
-      api.raceMaze(),
+      prefetchedData ? Promise.resolve(prefetchedData) : api.raceMaze(),
       characterManager.createHero(bfsHeroId, '#38bdf8'),
       characterManager.createHero(dfsHeroId, '#f59e0b')
     ]);
@@ -376,8 +377,8 @@ export function createRaceController({
 
     const from = runner.path[runner.pathStep];
     const to = runner.path[runner.pathStep + 1];
-    tempFromPos.copy(mazeRenderer.getCellCenter(from.row, from.col));
-    tempToPos.copy(mazeRenderer.getCellCenter(to.row, to.col));
+    mazeRenderer.getCellCenter(from.row, from.col, tempFromPos);
+    mazeRenderer.getCellCenter(to.row, to.col, tempToPos);
     runner.worldPos.lerpVectors(tempFromPos, tempToPos, runner.pathT);
     runner.worldPos.x += runner.offset;
     runner.worldPos.z += runner.offset;

@@ -14,6 +14,8 @@ function getGridChar(grid, r, c) {
 
 export function createMinimap({ canvas }) {
   const ctx = canvas.getContext('2d');
+  const gridCacheCanvas = document.createElement('canvas');
+  const gridCacheCtx = gridCacheCanvas.getContext('2d');
   const exploredCells = new Set();
   const overlayVisitedMap = new Map();
 
@@ -24,17 +26,21 @@ export function createMinimap({ canvas }) {
   let overlayPaths = [];
   let overlayActors = null;
   let dirty = true;
+  let gridDirty = true;
 
   function syncCanvasResolution() {
     const rect = canvas.getBoundingClientRect();
     const cssW = Math.max(120, Math.round(rect.width || canvas.clientWidth || 184));
     const cssH = Math.max(120, Math.round(rect.height || canvas.clientHeight || 184));
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const targetW = Math.round(cssW * dpr);
     const targetH = Math.round(cssH * dpr);
     if (canvas.width !== targetW || canvas.height !== targetH) {
       canvas.width = targetW;
       canvas.height = targetH;
+      gridCacheCanvas.width = targetW;
+      gridCacheCanvas.height = targetH;
+      gridDirty = true;
     }
     return { cssW, cssH, dpr };
   }
@@ -76,6 +82,7 @@ export function createMinimap({ canvas }) {
       : null;
     recordExploration(currentSession);
     dirty = true;
+    gridDirty = true;
   }
 
   function updateState({
@@ -91,6 +98,7 @@ export function createMinimap({ canvas }) {
     if (session !== undefined) {
       currentSession = session;
       recordExploration(currentSession);
+      gridDirty = true;
     }
     if (hintPos !== undefined) {
       activeHint = hintPos;
@@ -116,6 +124,7 @@ export function createMinimap({ canvas }) {
           }
         }
       }
+      gridDirty = true;
     }
     if (addVisitedTile) {
       const key = `${addVisitedTile.row},${addVisitedTile.col}`;
@@ -124,6 +133,7 @@ export function createMinimap({ canvas }) {
       } else {
         overlayVisitedMap.set(key, addVisitedTile.layer);
       }
+      gridDirty = true;
     }
     if (paths !== undefined) {
       overlayPaths = Array.isArray(paths) ? paths : [];
@@ -134,23 +144,7 @@ export function createMinimap({ canvas }) {
     dirty = true;
   }
 
-  function render(elapsedSec = 0) {
-    if (!dirty && !activeHint) return;
-    dirty = false;
-
-    const { cssW, cssH, dpr } = syncCanvasResolution();
-    ctx.save();
-    ctx.scale(dpr, dpr);
-
-    // Neutral dark backdrop
-    ctx.fillStyle = '#0c0c0d';
-    ctx.fillRect(0, 0, cssW, cssH);
-
-    if (!currentSession || !currentSession.maze || !currentSession.maze.grid) {
-      ctx.restore();
-      return;
-    }
-
+  function rebuildGridCache(cssW, cssH, dpr, originX, originY, gridW, gridH, cellSize) {
     const maze = currentSession.maze;
     const rows = maze.rows;
     const cols = maze.cols;
@@ -158,19 +152,15 @@ export function createMinimap({ canvas }) {
     const fogOfWar = Boolean(currentSession.fogOfWar);
     const visibleCells = currentSession.visibleCells || null;
 
-    const pad = 8;
-    const availW = cssW - pad * 2;
-    const availH = cssH - pad * 2;
-    const cellSize = Math.floor(Math.min(availW / cols, availH / rows));
-    const gridW = cellSize * cols;
-    const gridH = cellSize * rows;
-    const originX = Math.floor((cssW - gridW) * 0.5);
-    const originY = Math.floor((cssH - gridH) * 0.5);
+    gridCacheCtx.save();
+    gridCacheCtx.scale(dpr, dpr);
+    gridCacheCtx.fillStyle = '#0c0c0d';
+    gridCacheCtx.fillRect(0, 0, cssW, cssH);
 
     // Outer 1px border around maze footprint
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(originX - 0.5, originY - 0.5, gridW + 1, gridH + 1);
+    gridCacheCtx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    gridCacheCtx.lineWidth = 1;
+    gridCacheCtx.strokeRect(originX - 0.5, originY - 0.5, gridW + 1, gridH + 1);
 
     const visitedSet = new Set();
     if (Array.isArray(currentSession.moveHistory)) {
@@ -180,7 +170,6 @@ export function createMinimap({ canvas }) {
       }
     }
 
-    // Draw maze cells
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const x = originX + c * cellSize;
@@ -194,74 +183,109 @@ export function createMinimap({ canvas }) {
 
         if (fogOfWar && !isVisible) {
           if (isVisited || isExplored) {
-            // Subtly dim previously visited / explored cells
-            if (ch === '#') {
-              ctx.fillStyle = '#1b1c1f';
-            } else {
-              ctx.fillStyle = '#111214';
-            }
-            ctx.fillRect(x, y, cellSize, cellSize);
+            gridCacheCtx.fillStyle = ch === '#' ? '#1b1c1f' : '#111214';
+            gridCacheCtx.fillRect(x, y, cellSize, cellSize);
 
             if (isVisited && ch !== '#') {
-              ctx.fillStyle = 'rgba(224, 180, 103, 0.25)';
+              gridCacheCtx.fillStyle = 'rgba(224, 180, 103, 0.25)';
               const dotR = Math.max(1.2, cellSize * 0.14);
-              ctx.beginPath();
-              ctx.arc(x + cellSize * 0.5, y + cellSize * 0.5, dotR, 0, Math.PI * 2);
-              ctx.fill();
+              gridCacheCtx.beginPath();
+              gridCacheCtx.arc(x + cellSize * 0.5, y + cellSize * 0.5, dotR, 0, Math.PI * 2);
+              gridCacheCtx.fill();
             }
           } else {
-            // Unexplored fog
-            ctx.fillStyle = '#080809';
-            ctx.fillRect(x, y, cellSize, cellSize);
+            gridCacheCtx.fillStyle = '#080809';
+            gridCacheCtx.fillRect(x, y, cellSize, cellSize);
           }
           continue;
         }
 
-        // Currently visible cell
         if (ch === '#') {
-          ctx.fillStyle = '#383b42';
-          ctx.fillRect(x, y, cellSize, cellSize);
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
-          ctx.fillRect(x, y, cellSize, Math.max(1, Math.floor(cellSize * 0.16)));
+          gridCacheCtx.fillStyle = '#383b42';
+          gridCacheCtx.fillRect(x, y, cellSize, cellSize);
+          gridCacheCtx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+          gridCacheCtx.fillRect(x, y, cellSize, Math.max(1, Math.floor(cellSize * 0.16)));
         } else {
-          ctx.fillStyle = '#18191c';
-          ctx.fillRect(x, y, cellSize, cellSize);
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
-          ctx.lineWidth = 0.5;
-          ctx.strokeRect(x, y, cellSize, cellSize);
+          gridCacheCtx.fillStyle = '#18191c';
+          gridCacheCtx.fillRect(x, y, cellSize, cellSize);
+          gridCacheCtx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+          gridCacheCtx.lineWidth = 0.5;
+          gridCacheCtx.strokeRect(x, y, cellSize, cellSize);
 
           if (ch === 'S') {
-            ctx.fillStyle = 'rgba(88, 204, 140, 0.26)';
-            ctx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
-            ctx.strokeStyle = '#58cc8c';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(x + 1.5, y + 1.5, cellSize - 3, cellSize - 3);
+            gridCacheCtx.fillStyle = 'rgba(88, 204, 140, 0.26)';
+            gridCacheCtx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
+            gridCacheCtx.strokeStyle = '#58cc8c';
+            gridCacheCtx.lineWidth = 1;
+            gridCacheCtx.strokeRect(x + 1.5, y + 1.5, cellSize - 3, cellSize - 3);
           } else if (ch === 'E') {
-            ctx.fillStyle = 'rgba(224, 180, 103, 0.30)';
-            ctx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
-            ctx.strokeStyle = '#f2c166';
-            ctx.lineWidth = 1.25;
-            ctx.strokeRect(x + 1.5, y + 1.5, cellSize - 3, cellSize - 3);
+            gridCacheCtx.fillStyle = 'rgba(224, 180, 103, 0.30)';
+            gridCacheCtx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
+            gridCacheCtx.strokeStyle = '#f2c166';
+            gridCacheCtx.lineWidth = 1.25;
+            gridCacheCtx.strokeRect(x + 1.5, y + 1.5, cellSize - 3, cellSize - 3);
           } else if (overlayVisitedMap.has(key)) {
             const layer = overlayVisitedMap.get(key);
             if (layer === 'dfs') {
-              ctx.fillStyle = 'rgba(245, 158, 11, 0.42)';
+              gridCacheCtx.fillStyle = 'rgba(245, 158, 11, 0.42)';
             } else if (layer === 'both') {
-              ctx.fillStyle = 'rgba(22, 163, 74, 0.50)';
+              gridCacheCtx.fillStyle = 'rgba(22, 163, 74, 0.50)';
             } else {
-              ctx.fillStyle = 'rgba(56, 189, 248, 0.42)';
+              gridCacheCtx.fillStyle = 'rgba(56, 189, 248, 0.42)';
             }
-            ctx.fillRect(x + 1, y + 1, Math.max(1, cellSize - 2), Math.max(1, cellSize - 2));
+            gridCacheCtx.fillRect(x + 1, y + 1, Math.max(1, cellSize - 2), Math.max(1, cellSize - 2));
           } else if (isVisited) {
-            ctx.fillStyle = 'rgba(224, 180, 103, 0.65)';
+            gridCacheCtx.fillStyle = 'rgba(224, 180, 103, 0.65)';
             const dotR = Math.max(1.5, cellSize * 0.16);
-            ctx.beginPath();
-            ctx.arc(x + cellSize * 0.5, y + cellSize * 0.5, dotR, 0, Math.PI * 2);
-            ctx.fill();
+            gridCacheCtx.beginPath();
+            gridCacheCtx.arc(x + cellSize * 0.5, y + cellSize * 0.5, dotR, 0, Math.PI * 2);
+            gridCacheCtx.fill();
           }
         }
       }
     }
+
+    gridCacheCtx.restore();
+    gridDirty = false;
+  }
+
+  function render(elapsedSec = 0) {
+    if (!dirty && !activeHint) return;
+    dirty = false;
+
+    const { cssW, cssH, dpr } = syncCanvasResolution();
+
+    if (!currentSession || !currentSession.maze || !currentSession.maze.grid) {
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.fillStyle = '#0c0c0d';
+      ctx.fillRect(0, 0, cssW, cssH);
+      ctx.restore();
+      return;
+    }
+
+    const maze = currentSession.maze;
+    const rows = maze.rows;
+    const cols = maze.cols;
+    const fogOfWar = Boolean(currentSession.fogOfWar);
+
+    const pad = 8;
+    const availW = cssW - pad * 2;
+    const availH = cssH - pad * 2;
+    const cellSize = Math.floor(Math.min(availW / cols, availH / rows));
+    const gridW = cellSize * cols;
+    const gridH = cellSize * rows;
+    const originX = Math.floor((cssW - gridW) * 0.5);
+    const originY = Math.floor((cssH - gridH) * 0.5);
+
+    if (gridDirty) {
+      rebuildGridCache(cssW, cssH, dpr, originX, originY, gridW, gridH, cellSize);
+    }
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(gridCacheCanvas, 0, 0);
+    ctx.scale(dpr, dpr);
 
     // Draw visited path polyline across explored/visible cells
     if (Array.isArray(currentSession.moveHistory) && currentSession.moveHistory.length > 1) {
@@ -363,6 +387,9 @@ export function createMinimap({ canvas }) {
     resetSession,
     updateState,
     render,
-    markDirty: () => { dirty = true; }
+    markDirty: () => {
+      dirty = true;
+      gridDirty = true;
+    }
   };
 }

@@ -111,6 +111,7 @@ export function createStatsScreen({
   let returnScreen = 'menu';
   let activeFilter = 'ALL';
   let cachedEntries = [];
+  let isRefreshing = false;
 
   function renderTable() {
     filterBtns.forEach((btn) => {
@@ -163,6 +164,8 @@ export function createStatsScreen({
   }
 
   async function refresh() {
+    if (isRefreshing) return;
+    isRefreshing = true;
     refreshBtn.disabled = true;
     try {
       const data = await api.getStats();
@@ -182,6 +185,7 @@ export function createStatsScreen({
       `;
       showToast(`Stats unavailable: ${err.message}`, 2800);
     } finally {
+      isRefreshing = false;
       refreshBtn.disabled = false;
     }
   }

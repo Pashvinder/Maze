@@ -723,6 +723,74 @@ button:disabled {
   width: 100%;
 }
 
+.controls-backdrop {
+  z-index: 45;
+}
+
+.controls-modal-card {
+  width: 460px;
+  gap: 14px;
+}
+
+.controls-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.controls-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+.controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.controls-row:last-child {
+  border-bottom: none;
+}
+
+.controls-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.keycap {
+  display: inline-block;
+  padding: 2px 7px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  line-height: 1.4;
+}
+
+.key-sep {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.controls-desc {
+  font-size: 12px;
+  color: var(--text-primary);
+  text-align: right;
+}
+
 /* Screen 2: Maze Setup & Editor */
 .setup-card {
   max-width: 960px;

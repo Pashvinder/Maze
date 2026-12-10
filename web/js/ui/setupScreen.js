@@ -205,9 +205,13 @@ export function createSetupScreen({
     const { world, mazeConfig, currentMaze } = appState.state;
 
     rowsSlider.value = String(mazeConfig.rows);
-    rowsInput.value = String(mazeConfig.rows);
+    if (document.activeElement !== rowsInput) {
+      rowsInput.value = String(mazeConfig.rows);
+    }
     colsSlider.value = String(mazeConfig.cols);
-    colsInput.value = String(mazeConfig.cols);
+    if (document.activeElement !== colsInput) {
+      colsInput.value = String(mazeConfig.cols);
+    }
 
     diffBtns.forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.setupDiff === mazeConfig.difficulty);
@@ -245,6 +249,11 @@ export function createSetupScreen({
     routesValEl.textContent = solvable ? `${currentMaze.shortestPathCount}` : '0';
 
     unsolvableWarnEl.classList.toggle('is-hidden', solvable);
+    generateBtn.disabled = isBusy;
+    dailyBtn.disabled = isBusy;
+    saveBtn.disabled = isBusy;
+    loadBtn.disabled = isBusy || !loadSelect.value;
+    backBtn.disabled = isBusy;
     nextBtn.disabled = !solvable || isBusy;
   }
 
@@ -260,6 +269,9 @@ export function createSetupScreen({
     const cols = maze.cols;
     mazeGridEl.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
     mazeGridEl.style.aspectRatio = `${cols} / ${rows}`;
+    mazeGridEl.style.width = rows > cols
+      ? `${Math.max(96, Math.round(320 * (cols / rows)))}px`
+      : '100%';
 
     const frag = document.createDocumentFragment();
     for (let r = 0; r < rows; r++) {
@@ -349,6 +361,7 @@ export function createSetupScreen({
     }
 
     isBusy = true;
+    syncControls();
     try {
       const updated = await api.editMaze(activeTool, row, col);
       appState.setCurrentMaze(updated);
@@ -434,6 +447,7 @@ export function createSetupScreen({
     const cols = clampDim(colsInput.value);
     const diff = appState.state.mazeConfig.difficulty;
     isBusy = true;
+    syncControls();
     screenManager.showLoading('Generating Maze...');
     try {
       const maze = await api.generateMaze(rows, cols, diff);
@@ -456,6 +470,7 @@ export function createSetupScreen({
     const cols = clampDim(colsInput.value);
     const today = getLocalDateString();
     isBusy = true;
+    syncControls();
     screenManager.showLoading('Generating Daily Challenge...');
     try {
       const maze = await api.generateDaily(rows, cols, today);
@@ -488,6 +503,7 @@ export function createSetupScreen({
     }
 
     isBusy = true;
+    syncControls();
     try {
       const res = await api.saveMaze(rawName);
       const savedFile = (res && res.file ? res.file.split('/').pop() : null)
@@ -511,6 +527,7 @@ export function createSetupScreen({
     }
 
     isBusy = true;
+    syncControls();
     screenManager.showLoading(`Loading ${selected}...`);
     try {
       const maze = await api.loadMaze(selected);
@@ -532,8 +549,19 @@ export function createSetupScreen({
     }
   });
 
-  backBtn.addEventListener('click', () => screenManager.goTo('hero'));
+  saveNameInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !isBusy) {
+      e.preventDefault();
+      saveBtn.click();
+    }
+  });
+
+  backBtn.addEventListener('click', () => {
+    if (isBusy) return;
+    screenManager.goTo('hero');
+  });
   nextBtn.addEventListener('click', () => {
+    if (isBusy) return;
     const maze = appState.state.currentMaze;
     if (!maze || !maze.solvable) {
       showToast('Maze must be solvable before continuing.', 2400);

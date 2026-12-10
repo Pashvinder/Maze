@@ -210,12 +210,12 @@ export function createPlaybackController({
 
     if (clampedIdx + 1 < pathArr.length && t > 0) {
       const nxt = pathArr[clampedIdx + 1];
-      tempFromPos.copy(mazeRenderer.getCellCenter(cur.row, cur.col));
-      tempToPos.copy(mazeRenderer.getCellCenter(nxt.row, nxt.col));
+      mazeRenderer.getCellCenter(cur.row, cur.col, tempFromPos);
+      mazeRenderer.getCellCenter(nxt.row, nxt.col, tempToPos);
       outWorld.lerpVectors(tempFromPos, tempToPos, t);
       nextYaw = computeYaw(cur, nxt);
     } else {
-      outWorld.copy(mazeRenderer.getCellCenter(cur.row, cur.col));
+      mazeRenderer.getCellCenter(cur.row, cur.col, outWorld);
       if (clampedIdx + 1 < pathArr.length) {
         nextYaw = computeYaw(cur, pathArr[clampedIdx + 1]);
       }
@@ -296,7 +296,7 @@ export function createPlaybackController({
       ? computeYaw(solvePath[0], solvePath[1])
       : pickInitialYaw(mazeRenderer, startCell);
 
-    tempWorldPos.copy(mazeRenderer.getCellCenter(startCell.row, startCell.col));
+    mazeRenderer.getCellCenter(startCell.row, startCell.col, tempWorldPos);
     playerController.heroGroup.visible = true;
     playerController.setExternalMode(true);
     if (snapCamera) {
@@ -349,7 +349,7 @@ export function createPlaybackController({
     }
 
     const yaw = computeYaw(solvePath[0], solvePath[1]);
-    tempWorldPos.copy(mazeRenderer.getCellCenter(solvePath[0].row, solvePath[0].col));
+    mazeRenderer.getCellCenter(solvePath[0].row, solvePath[0].col, tempWorldPos);
     playerController.syncExternalPose({
       worldPos: tempWorldPos,
       cell: solvePath[0],
@@ -367,7 +367,7 @@ export function createPlaybackController({
     const prevCell = solvePath.length >= 2 ? solvePath[solvePath.length - 2] : endCell;
     const endYaw = solvePath.length >= 2 ? computeYaw(prevCell, endCell) : pickInitialYaw(mazeRenderer, endCell);
 
-    tempWorldPos.copy(mazeRenderer.getCellCenter(endCell.row, endCell.col));
+    mazeRenderer.getCellCenter(endCell.row, endCell.col, tempWorldPos);
     playerController.syncExternalPose({
       worldPos: tempWorldPos,
       cell: endCell,
@@ -726,8 +726,8 @@ export function createPlaybackController({
 
       const from = solvePath[stepIndex];
       const to = solvePath[stepIndex + 1];
-      tempFromPos.copy(mazeRenderer.getCellCenter(from.row, from.col));
-      tempToPos.copy(mazeRenderer.getCellCenter(to.row, to.col));
+      mazeRenderer.getCellCenter(from.row, from.col, tempFromPos);
+      mazeRenderer.getCellCenter(to.row, to.col, tempToPos);
       tempWorldPos.lerpVectors(tempFromPos, tempToPos, stepT);
 
       const yaw = computeYaw(from, to);

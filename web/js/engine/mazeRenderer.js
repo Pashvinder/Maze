@@ -298,6 +298,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
   // Active maze state
   let activeBiomeId = 'dungeon';
   let activeCfg = biomeManager.getConfig(activeBiomeId);
+  let graphicsPreset = 'high';
 
   let rows = 0;
   let cols = 0;
@@ -339,34 +340,50 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
   const dummy = new THREE.Object3D();
   const tempColor = new THREE.Color();
   const dirOffset = new THREE.Vector3();
+  const nearestIdx = new Int32Array(TORCH_POOL_SIZE);
+  const nearestDist = new Float32Array(TORCH_POOL_SIZE);
+  let lastShadowMode = '';
+  let lastShadowRows = -1;
+  let lastShadowCols = -1;
+  let lastShadowX = Number.NaN;
+  let lastShadowZ = Number.NaN;
+  let lastShadowSpan = -1;
+  let lastShadowFar = -1;
 
   function clearArchitecture() {
     if (floorMesh) {
       archGroup.remove(floorMesh);
+      floorMesh.dispose();
       floorGeo.dispose();
       floorMesh = null;
       floorGeo = null;
     }
     if (wallMesh) {
       archGroup.remove(wallMesh);
+      wallMesh.dispose();
       wallGeo.dispose();
       wallMesh = null;
       wallGeo = null;
     }
     if (trimMesh) {
       archGroup.remove(trimMesh);
+      trimMesh.dispose();
       trimGeo.dispose();
       trimMesh = null;
       trimGeo = null;
     }
     if (torchMesh) {
       propsGroup.remove(torchMesh);
+      torchMesh.dispose();
       torchMesh = null;
     }
     if (flameMesh) {
       propsGroup.remove(flameMesh);
+      flameMesh.dispose();
       flameMesh = null;
     }
+    lastShadowMode = '';
+    lastShadowSpan = -1;
     wallAnimations.clear();
   }
 
@@ -611,7 +628,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
     // 2. Wall bodies, plinths, and cornice caps (perimeter + interior slots)
     wallGeo = new THREE.BoxGeometry(CELL_SIZE, BODY_HEIGHT, CELL_SIZE);
     wallMesh = new THREE.InstancedMesh(wallGeo, materials.wallMat, totalWallCapacity);
-    wallMesh.castShadow = true;
+    wallMesh.castShadow = graphicsPreset === 'high';
     wallMesh.receiveShadow = true;
     wallMesh.frustumCulled = false;
 
@@ -856,6 +873,18 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
     fogDirty = true;
   }
 
+  function setGraphicsPreset(preset) {
+    graphicsPreset = preset === 'low' ? 'low' : 'high';
+    if (wallMesh) {
+      wallMesh.castShadow = graphicsPreset === 'high';
+    }
+    // On Low preset keep 1 nearest wall torch light + player torch + portal light
+    // so shader PointLight loop drops from 7 lights to 3 lights
+    const activeTorchCount = graphicsPreset === 'high' ? TORCH_POOL_SIZE : 1;
+    for (let i = 0; i < torchLights.length; i++) {
+      torchLights[i].light.visible = i < activeTorchCount;
+    }
+  }
   function showHint(row, col) {
     hintGroup.position.set((col + 0.5) * CELL_SIZE, 0, (row + 0.5) * CELL_SIZE);
     hintGroup.visible = true;
@@ -870,29 +899,66 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
     if (!dirLight || rows === 0 || cols === 0) return;
 
     const dirPos = activeCfg.dirPosition;
-    if (currentCameraMode === 'overview' || currentCameraMode === 'flyover') {
+    const isOverview = currentCameraMode === 'overview' || currentCameraMode === 'flyover';
+    const modeKey = isOverview ? 'overview' : 'follow';
+
+    if (isOverview) {
+      if (lastShadowMode === modeKey && lastShadowRows === rows && lastShadowCols === cols) {
+        return;
+      }
       const cx = cols * CELL_SIZE * 0.5;
       const cz = rows * CELL_SIZE * 0.5;
       const span = Math.max(rows, cols) * CELL_SIZE * 0.65;
+      const far = 70;
       dirLight.target.position.set(cx, 0, cz);
       dirLight.position.set(cx + dirPos[0], dirPos[1] * 1.4, cz + dirPos[2]);
-      dirLight.shadow.camera.left = -span;
-      dirLight.shadow.camera.right = span;
-      dirLight.shadow.camera.top = span;
-      dirLight.shadow.camera.bottom = -span;
-      dirLight.shadow.camera.far = 70;
+      dirLight.target.updateMatrixWorld();
+
+      if (lastShadowSpan !== span || lastShadowFar !== far) {
+        dirLight.shadow.camera.left = -span;
+        dirLight.shadow.camera.right = span;
+        dirLight.shadow.camera.top = span;
+        dirLight.shadow.camera.bottom = -span;
+        dirLight.shadow.camera.far = far;
+        dirLight.shadow.camera.updateProjectionMatrix();
+        lastShadowSpan = span;
+        lastShadowFar = far;
+      }
+
+      lastShadowMode = modeKey;
+      lastShadowRows = rows;
+      lastShadowCols = cols;
+      lastShadowX = cx;
+      lastShadowZ = cz;
     } else {
+      const movedX = Math.abs(playerWorldPos.x - lastShadowX);
+      const movedZ = Math.abs(playerWorldPos.z - lastShadowZ);
+      if (lastShadowMode === modeKey && movedX < 0.025 && movedZ < 0.025) {
+        return;
+      }
       const span = 18;
+      const far = 50;
       dirLight.target.position.set(playerWorldPos.x, 0, playerWorldPos.z);
       dirLight.position.set(playerWorldPos.x + dirPos[0], dirPos[1], playerWorldPos.z + dirPos[2]);
-      dirLight.shadow.camera.left = -span;
-      dirLight.shadow.camera.right = span;
-      dirLight.shadow.camera.top = span;
-      dirLight.shadow.camera.bottom = -span;
-      dirLight.shadow.camera.far = 50;
+      dirLight.target.updateMatrixWorld();
+
+      if (lastShadowSpan !== span || lastShadowFar !== far) {
+        dirLight.shadow.camera.left = -span;
+        dirLight.shadow.camera.right = span;
+        dirLight.shadow.camera.top = span;
+        dirLight.shadow.camera.bottom = -span;
+        dirLight.shadow.camera.far = far;
+        dirLight.shadow.camera.updateProjectionMatrix();
+        lastShadowSpan = span;
+        lastShadowFar = far;
+      }
+
+      lastShadowMode = modeKey;
+      lastShadowRows = rows;
+      lastShadowCols = cols;
+      lastShadowX = playerWorldPos.x;
+      lastShadowZ = playerWorldPos.z;
     }
-    dirLight.target.updateMatrixWorld();
-    dirLight.shadow.camera.updateProjectionMatrix();
   }
 
   function getCellVisibilityTarget(r, c) {
@@ -919,18 +985,18 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
     return 0.06;
   }
 
-  function updateFogVisuals(dt) {
+  function updateFogVisuals(dt, elapsed) {
     if (!floorMesh || !wallMesh || !trimMesh) return;
 
     const alpha = Math.min(1, 1 - Math.exp(-8.5 * dt));
 
     // Smooth scene FogExp2 density without swallowing hero from the angled follow or overview camera
-    const targetDensity = (() => {
-      if (currentCameraMode === 'overview' || currentCameraMode === 'flyover') {
-        return fogOfWarEnabled ? 0.011 : 0.006;
-      }
-      return fogOfWarEnabled ? 0.044 : activeCfg.fogDensityNormal;
-    })();
+    let targetDensity;
+    if (currentCameraMode === 'overview' || currentCameraMode === 'flyover') {
+      targetDensity = fogOfWarEnabled ? 0.011 : 0.006;
+    } else {
+      targetDensity = fogOfWarEnabled ? 0.044 : activeCfg.fogDensityNormal;
+    }
     currentFogDensity += (targetDensity - currentFogDensity) * alpha;
     if (scene.fog) {
       scene.fog.density = currentFogDensity;
@@ -945,7 +1011,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
 
     // Exit portal visibility under Fog of War
     const exitVis = getCellVisibilityTarget(exitCell.row, exitCell.col);
-    const portalBase = 4.6 + Math.sin(performance.now() * 0.0034) * 0.6;
+    const portalBase = 4.6 + Math.sin(elapsed * 3.4) * 0.6;
     portalLight.intensity = fogOfWarEnabled ? portalBase * (exitVis > 0.5 ? 1.0 : 0.12) : portalBase;
 
     if (!fogDirty) return;
@@ -1028,30 +1094,43 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
       return;
     }
 
-    // Select the nearest TORCH_POOL_SIZE torches around the player
-    const nearest = [];
+    // Select the nearest TORCH_POOL_SIZE torches around the player (zero heap allocations)
+    let foundCount = 0;
     for (let i = 0; i < torchMounts.length; i++) {
       const m = torchMounts[i];
       const dx = m.lightX - playerWorldPos.x;
       const dz = m.lightZ - playerWorldPos.z;
       const distSq = dx * dx + dz * dz;
 
-      if (nearest.length < TORCH_POOL_SIZE) {
-        nearest.push({ idx: i, distSq });
-        nearest.sort((a, b) => a.distSq - b.distSq);
-      } else if (distSq < nearest[nearest.length - 1].distSq) {
-        nearest[nearest.length - 1] = { idx: i, distSq };
-        nearest.sort((a, b) => a.distSq - b.distSq);
+      if (foundCount < TORCH_POOL_SIZE) {
+        let pos = foundCount;
+        while (pos > 0 && nearestDist[pos - 1] > distSq) {
+          nearestDist[pos] = nearestDist[pos - 1];
+          nearestIdx[pos] = nearestIdx[pos - 1];
+          pos--;
+        }
+        nearestDist[pos] = distSq;
+        nearestIdx[pos] = i;
+        foundCount++;
+      } else if (distSq < nearestDist[TORCH_POOL_SIZE - 1]) {
+        let pos = TORCH_POOL_SIZE - 1;
+        while (pos > 0 && nearestDist[pos - 1] > distSq) {
+          nearestDist[pos] = nearestDist[pos - 1];
+          nearestIdx[pos] = nearestIdx[pos - 1];
+          pos--;
+        }
+        nearestDist[pos] = distSq;
+        nearestIdx[pos] = i;
       }
     }
 
+    const activePoolLimit = graphicsPreset === 'high' ? torchLights.length : 1;
     const maxRange = activeCfg.torchDistance + 3.5;
     for (let p = 0; p < torchLights.length; p++) {
       const poolItem = torchLights[p];
-      if (p < nearest.length) {
-        const entry = nearest[p];
-        const m = torchMounts[entry.idx];
-        const dist = Math.sqrt(entry.distSq);
+      if (p < activePoolLimit && p < foundCount) {
+        const m = torchMounts[nearestIdx[p]];
+        const dist = Math.sqrt(nearestDist[p]);
         const rangeFade = Math.max(0, Math.min(1, 1 - (dist - activeCfg.torchDistance * 0.75) / (maxRange - activeCfg.torchDistance * 0.75)));
         const fogMult = fogOfWarEnabled
           ? (getCellVisibilityTarget(m.cellR, m.cellC) > 0.5 ? 0.45 : 0)
@@ -1069,16 +1148,11 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
       }
     }
 
-    // Subtle flame flicker via instanced scale
-    if (flameMesh && torchMounts.length > 0) {
+    // Subtle flame flicker via direct Y-scale column write into instanceMatrix (High preset only)
+    if (graphicsPreset === 'high' && flameMesh && torchMounts.length > 0) {
+      const matArr = flameMesh.instanceMatrix.array;
       for (let i = 0; i < torchMounts.length; i++) {
-        const m = torchMounts[i];
-        const s = 1 + Math.sin(elapsed * 11 + m.seed) * 0.16;
-        dummy.position.set(m.flameX, m.flameY, m.flameZ);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1, s, 1);
-        dummy.updateMatrix();
-        flameMesh.setMatrixAt(i, dummy.matrix);
+        matArr[i * 16 + 5] = 1 + Math.sin(elapsed * 11 + torchMounts[i].seed) * 0.16;
       }
       flameMesh.instanceMatrix.needsUpdate = true;
     }
@@ -1116,7 +1190,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
   function update(dt, elapsed) {
     updateWallAnimations(dt);
     updateTorchPool(dt, elapsed);
-    updateFogVisuals(dt);
+    updateFogVisuals(dt, elapsed);
     syncShadowFrustum();
 
     // Rotate start rune rings
@@ -1145,8 +1219,13 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
     swirlGeo.attributes.position.needsUpdate = true;
   }
 
-  function getCellCenter(row, col) {
-    return new THREE.Vector3((col + 0.5) * CELL_SIZE, 0, (row + 0.5) * CELL_SIZE);
+  function getCellCenter(row, col, out = null) {
+    const x = (col + 0.5) * CELL_SIZE;
+    const z = (row + 0.5) * CELL_SIZE;
+    if (out) {
+      return out.set(x, 0, z);
+    }
+    return new THREE.Vector3(x, 0, z);
   }
 
   function getMazeMetrics() {
@@ -1199,6 +1278,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
     updateGrid,
     applyBiome,
     setFogOfWar,
+    setGraphicsPreset,
     updatePlayerContext,
     showHint,
     clearHint,

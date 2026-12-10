@@ -201,6 +201,7 @@ export function createBiomeManager({ renderer, scene, manifest }) {
   let activeBiomeId = 'dungeon';
   let fogOfWarEnabled = false;
   let graphicsPreset = 'high';
+  let largeMazeShadow = false;
 
   function loadTex(url, isColor, repeatX, repeatY) {
     const cleanUrl = url.startsWith('/') ? `.${url}` : url;
@@ -283,17 +284,19 @@ export function createBiomeManager({ renderer, scene, manifest }) {
     if (fogOfWarEnabled) {
       hemiLight.intensity = cfg.hemiIntensity * 0.16;
       dirLight.intensity = cfg.dirIntensity * 0.14;
-      scene.environmentIntensity = cfg.envIntensity * 0.18;
+      scene.environmentIntensity = graphicsPreset === 'high' ? cfg.envIntensity * 0.18 : 0;
     } else {
       hemiLight.intensity = cfg.hemiIntensity;
       dirLight.intensity = cfg.dirIntensity;
-      scene.environmentIntensity = cfg.envIntensity;
+      scene.environmentIntensity = graphicsPreset === 'high' ? cfg.envIntensity : 0;
     }
+
+    scene.environment = graphicsPreset === 'high' ? envTarget.texture : null;
 
     particleMat.color.setHex(cfg.particleColor);
     particleMat.size = cfg.particleSize;
     particleMat.opacity = fogOfWarEnabled ? 0.65 : 0.85;
-    particleGeo.setDrawRange(0, graphicsPreset === 'high' ? MAX_PARTICLES : 55);
+    particleGeo.setDrawRange(0, graphicsPreset === 'high' ? MAX_PARTICLES : 40);
   }
 
   function setBiome(biomeId) {
@@ -313,9 +316,10 @@ export function createBiomeManager({ renderer, scene, manifest }) {
     syncAtmosphere();
   }
 
-  function setGraphicsPreset(preset) {
-    graphicsPreset = preset === 'low' ? 'low' : 'high';
-    const targetShadowSize = graphicsPreset === 'high' ? 2048 : 512;
+  function syncShadowResolution() {
+    const targetShadowSize = graphicsPreset === 'low'
+      ? 512
+      : (largeMazeShadow ? 1024 : 2048);
     if (dirLight.shadow.mapSize.x !== targetShadowSize) {
       dirLight.shadow.mapSize.set(targetShadowSize, targetShadowSize);
       if (dirLight.shadow.map) {
@@ -323,7 +327,20 @@ export function createBiomeManager({ renderer, scene, manifest }) {
         dirLight.shadow.map = null;
       }
     }
+  }
+
+  function setGraphicsPreset(preset) {
+    graphicsPreset = preset === 'low' ? 'low' : 'high';
+    syncShadowResolution();
     syncAtmosphere();
+  }
+
+  function setLargeMazeShadow(isLarge) {
+    const next = Boolean(isLarge);
+    if (largeMazeShadow !== next) {
+      largeMazeShadow = next;
+      syncShadowResolution();
+    }
   }
 
   function setParticleBounds(bounds) {
@@ -332,7 +349,7 @@ export function createBiomeManager({ renderer, scene, manifest }) {
 
   function updateParticles(dt, elapsed) {
     const cfg = BIOME_CONFIGS[activeBiomeId];
-    const count = graphicsPreset === 'high' ? MAX_PARTICLES : 55;
+    const count = graphicsPreset === 'high' ? MAX_PARTICLES : 40;
     const pos = particleGeo.attributes.position.array;
 
     for (let i = 0; i < count; i++) {
@@ -394,6 +411,7 @@ export function createBiomeManager({ renderer, scene, manifest }) {
     setBiome,
     setFogOfWar,
     setGraphicsPreset,
+    setLargeMazeShadow,
     setParticleBounds,
     updateParticles,
     dispose

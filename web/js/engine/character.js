@@ -338,6 +338,7 @@ export function createCharacterManager({ manifest }) {
 
     function dispose() {
       mixer.stopAllAction();
+      mixer.uncacheRoot(modelRoot);
       if (outfitTexture) {
         outfitTexture.dispose();
       }

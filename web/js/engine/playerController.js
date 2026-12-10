@@ -222,7 +222,7 @@ export function createPlayerController({
 
     const pos = session && session.playerPos ? session.playerPos : { row: 0, col: 0 };
     currentCell = { row: pos.row, col: pos.col };
-    worldPos.copy(mazeRenderer.getCellCenter(currentCell.row, currentCell.col));
+    mazeRenderer.getCellCenter(currentCell.row, currentCell.col, worldPos);
     heroGroup.position.copy(worldPos);
 
     facingYaw = pickDefaultStartYaw(currentCell.row, currentCell.col);
@@ -258,7 +258,7 @@ export function createPlayerController({
 
     const start = maze && maze.start ? maze.start : { row: 0, col: 0 };
     currentCell = { row: start.row, col: start.col };
-    worldPos.copy(mazeRenderer.getCellCenter(currentCell.row, currentCell.col));
+    mazeRenderer.getCellCenter(currentCell.row, currentCell.col, worldPos);
     heroGroup.position.copy(worldPos);
 
     facingYaw = pickDefaultStartYaw(currentCell.row, currentCell.col);
@@ -352,7 +352,7 @@ export function createPlayerController({
 
     stepFromPos.copy(worldPos);
     stepToCell = { row: nextPos.row, col: nextPos.col };
-    stepToPos.copy(mazeRenderer.getCellCenter(stepToCell.row, stepToCell.col));
+    mazeRenderer.getCellCenter(stepToCell.row, stepToCell.col, stepToPos);
 
     facingYaw = delta.yaw;
     targetQuat.setFromAxisAngle(UP_AXIS, facingYaw);
@@ -444,6 +444,9 @@ export function createPlayerController({
       if (activeHero) {
         activeHero.play('idle', 0.18);
       }
+      if (callbacks.onMoveError) {
+        callbacks.onMoveError(err);
+      }
     }
   }
 
@@ -459,12 +462,15 @@ export function createPlayerController({
       awaitingServer = false;
       prefetchedResult = res;
       return res;
-    }).catch(() => {
+    }).catch((err) => {
       if (epoch !== sessionEpoch) return null;
       awaitingServer = false;
       prefetchedPromise = null;
       prefetchedResult = null;
       prefetchedDir = null;
+      if (callbacks.onMoveError) {
+        callbacks.onMoveError(err);
+      }
       return null;
     });
   }
@@ -535,6 +541,12 @@ export function createPlayerController({
     queuedDir = null;
   }
 
+  function handleVisibilityChange() {
+    if (document.hidden) {
+      handleBlur();
+    }
+  }
+
   function handlePointerDown() {
     if (!inputEnabled) return;
     if (flyoverActive) {
@@ -545,6 +557,7 @@ export function createPlayerController({
   window.addEventListener('keydown', handleKeyDown);
   window.addEventListener('keyup', handleKeyUp);
   window.addEventListener('blur', handleBlur);
+  document.addEventListener('visibilitychange', handleVisibilityChange);
   if (domElement) {
     domElement.addEventListener('pointerdown', handlePointerDown);
   }
@@ -733,6 +746,7 @@ export function createPlayerController({
     window.removeEventListener('keydown', handleKeyDown);
     window.removeEventListener('keyup', handleKeyUp);
     window.removeEventListener('blur', handleBlur);
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
     if (domElement) {
       domElement.removeEventListener('pointerdown', handlePointerDown);
     }

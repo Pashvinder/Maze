@@ -18,6 +18,7 @@ export function createMenuScreen({
   onSelectWorld,
   onToggleGraphics,
   onToggleSound,
+  onOpenControls,
   showToast
 }) {
   container.innerHTML = `
@@ -47,6 +48,7 @@ export function createMenuScreen({
             <div class="utility-toggles">
               <button id="menuGraphicsBtn" type="button" class="btn btn-sm">Graphics: High</button>
               <button id="menuSoundBtn" type="button" class="btn btn-sm sound-toggle-btn" data-sound-custom="true" title="Toggle Sound (M)">Sound: On</button>
+              <button id="menuControlsBtn" type="button" class="btn btn-sm" title="Controls Guide (?)">Controls (?)</button>
             </div>
             <div class="discreet-links">
               <a class="discreet-link" href="./looktest.html">Look Test</a>
@@ -64,7 +66,9 @@ export function createMenuScreen({
   const statsBtn = container.querySelector('#menuStatsBtn');
   const graphicsBtn = container.querySelector('#menuGraphicsBtn');
   const soundBtn = container.querySelector('#menuSoundBtn');
+  const controlsBtn = container.querySelector('#menuControlsBtn');
   const worldBtns = Array.from(container.querySelectorAll('[data-menu-world]'));
+  let isBusy = false;
 
   function sync() {
     const { world, graphicsPreset, audio } = appState.state;
@@ -74,14 +78,21 @@ export function createMenuScreen({
     graphicsBtn.textContent = `Graphics: ${graphicsPreset === 'high' ? 'High' : 'Low'}`;
     graphicsBtn.classList.toggle('is-active', graphicsPreset === 'high');
     updateSoundToggleButton(soundBtn, Boolean(audio?.muted));
+    startBtn.disabled = isBusy;
+    dailyBtn.disabled = isBusy;
+    statsBtn.disabled = isBusy;
   }
 
   startBtn.addEventListener('click', () => {
+    if (isBusy) return;
     appState.setMazeConfig({ isDaily: false, dailyDate: '' });
     screenManager.goTo('hero');
   });
 
   dailyBtn.addEventListener('click', async () => {
+    if (isBusy) return;
+    isBusy = true;
+    sync();
     const { rows, cols } = appState.state.mazeConfig;
     const today = getLocalDateString();
     screenManager.showLoading('Generating Daily Challenge...');
@@ -99,11 +110,14 @@ export function createMenuScreen({
     } catch (err) {
       showToast(`Daily Challenge failed: ${err.message}`, 3200);
     } finally {
+      isBusy = false;
       screenManager.hideLoading();
+      sync();
     }
   });
 
   statsBtn.addEventListener('click', () => {
+    if (isBusy) return;
     screenManager.goTo('stats');
   });
 
@@ -118,6 +132,14 @@ export function createMenuScreen({
     }
     sync();
   });
+
+  if (controlsBtn) {
+    controlsBtn.addEventListener('click', () => {
+      if (onOpenControls) {
+        onOpenControls();
+      }
+    });
+  }
 
   worldBtns.forEach((btn) => {
     btn.addEventListener('click', () => {

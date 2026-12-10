@@ -65,6 +65,7 @@
 
       <div class="topbar-actions">
         <button id="soundHudBtn" type="button" class="hud-btn sound-toggle-btn" data-sound-custom="true" title="Toggle Sound (M)">Sound: On</button>
+        <button id="controlsHudBtn" type="button" class="hud-btn" title="Controls Guide (?)">Controls (?)</button>
         <button id="hintBtn" type="button" class="hud-btn" data-sound-custom="true">Hint (H)</button>
         <button id="cameraBtn" type="button" class="hud-btn">Camera (C): Follow</button>
         <button id="pauseBtn" type="button" class="hud-btn">Pause (Esc)</button>
@@ -260,6 +261,7 @@
           <button id="pauseRestartBtn" type="button" class="btn">Restart Same Maze</button>
           <button id="pauseGraphicsBtn" type="button" class="btn">Graphics: High</button>
           <button id="pauseSoundBtn" type="button" class="btn sound-toggle-btn" data-sound-custom="true" title="Toggle Sound (M)">Sound: On</button>
+          <button id="pauseControlsBtn" type="button" class="btn">Controls (?)</button>
           <button id="pauseModeBtn" type="button" class="btn">Change Mode</button>
           <button id="pauseMenuBtn" type="button" class="btn">Exit to Main Menu</button>
         </div>
@@ -276,6 +278,8 @@
       <span class="sep">|</span>
       <span>M: Mute</span>
       <span class="sep">|</span>
+      <span>?: Controls</span>
+      <span class="sep">|</span>
       <span>Esc: Pause</span>
       <span class="sep">|</span>
       <span>Space / Click: Skip Flyover</span>
@@ -287,6 +291,49 @@
 
   <!-- Screen 6: Stats & Leaderboard -->
   <section id="screenStats" class="screen-layer screen-scrim is-hidden" aria-label="Stats and Leaderboard"></section>
+
+  <!-- Shortcuts & Controls Guide Modal -->
+  <div id="controlsOverlay" class="modal-backdrop controls-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="controlsTitle">
+    <div class="modal-card controls-modal-card">
+      <div class="controls-modal-header">
+        <div>
+          <div class="eyebrow">Keyboard Reference</div>
+          <h2 id="controlsTitle" class="panel-title modal-title">Controls &amp; Shortcuts</h2>
+        </div>
+        <button id="controlsCloseBtn" type="button" class="btn btn-sm" aria-label="Close Controls Guide">Close (Esc)</button>
+      </div>
+      <div class="controls-list">
+        <div class="controls-row">
+          <span class="controls-keys"><kbd class="keycap">W A S D</kbd> <span class="key-sep">/</span> <kbd class="keycap">Arrows</kbd></span>
+          <span class="controls-desc">Move Hero</span>
+        </div>
+        <div class="controls-row">
+          <span class="controls-keys"><kbd class="keycap">H</kbd></span>
+          <span class="controls-desc">Request BFS Hint</span>
+        </div>
+        <div class="controls-row">
+          <span class="controls-keys"><kbd class="keycap">C</kbd></span>
+          <span class="controls-desc">Toggle Follow / Overview Camera</span>
+        </div>
+        <div class="controls-row">
+          <span class="controls-keys"><kbd class="keycap">Space</kbd></span>
+          <span class="controls-desc">Skip Intro Flyover / Play-Pause Playback</span>
+        </div>
+        <div class="controls-row">
+          <span class="controls-keys"><kbd class="keycap">M</kbd></span>
+          <span class="controls-desc">Toggle Sound Mute</span>
+        </div>
+        <div class="controls-row">
+          <span class="controls-keys"><kbd class="keycap">Esc</kbd></span>
+          <span class="controls-desc">Pause / Close Overlay</span>
+        </div>
+        <div class="controls-row">
+          <span class="controls-keys"><kbd class="keycap">?</kbd></span>
+          <span class="controls-desc">Toggle Controls Guide</span>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Reusable Loading Overlay -->
   <div id="loadingOverlay" class="loading-overlay is-hidden" aria-hidden="true" role="status" aria-live="polite">
