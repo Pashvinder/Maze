@@ -179,6 +179,76 @@
       </div>
     </aside>
 
+    <!-- Ghost Replay HUD Panel -->
+    <aside id="replayHudPanel" class="mode-hud-panel is-hidden" aria-label="Ghost Replay Controls">
+      <div class="mode-hud-header">
+        <div>
+          <div class="eyebrow">Ghost Replay</div>
+          <h3 class="mode-hud-title">Run Playback</h3>
+        </div>
+        <span id="replayPhaseBadge" class="badge-pill is-bfs">Replaying</span>
+      </div>
+
+      <div class="mode-hud-telemetry">
+        <div class="mode-hud-stat">
+          <span class="telemetry-key">Your Ghost</span>
+          <strong id="replayPlayerStep" class="mono-value">0 / 0</strong>
+        </div>
+        <div class="mode-hud-stat">
+          <span class="telemetry-key">Optimal BFS</span>
+          <strong id="replayOptimalStep" class="mono-value">--</strong>
+        </div>
+      </div>
+
+      <button id="replayOptimalToggle" type="button" class="toggle-chip" aria-pressed="false">
+        <span>Show Optimal BFS Ghost</span>
+        <strong id="replayOptimalState">Off</strong>
+      </button>
+
+      <div class="mode-hud-controls">
+        <div class="mode-hud-row">
+          <button id="replayPlayPauseBtn" type="button" class="btn btn-primary btn-sm">Pause</button>
+          <div class="speed-group speed-group-3" role="group" aria-label="Replay Speed">
+            <button type="button" class="seg-btn btn-sm is-active" data-replay-speed="1">1x</button>
+            <button type="button" class="seg-btn btn-sm" data-replay-speed="2">2x</button>
+            <button type="button" class="seg-btn btn-sm" data-replay-speed="4">4x</button>
+          </div>
+        </div>
+        <div class="mode-hud-btn-grid">
+          <button id="replayCameraBtn" type="button" class="btn btn-sm">Camera: Follow</button>
+          <button id="replayRestartBtn" type="button" class="btn btn-sm">Restart Replay</button>
+          <button id="replayBackBtn" type="button" class="btn btn-sm mode-hud-span2">Back to Result</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 3D Path Comparison Floating Legend & Controls -->
+    <aside id="compareHudPanel" class="mode-hud-panel is-hidden" aria-label="3D Path Comparison Legend">
+      <div class="mode-hud-header">
+        <div>
+          <div class="eyebrow">3D Path Comparison</div>
+          <h3 class="mode-hud-title">Your Path vs Optimal</h3>
+        </div>
+        <span id="compareRoutesBadge" class="badge-pill">Routes: --</span>
+      </div>
+
+      <div class="compare-legend-list">
+        <div class="compare-legend-row">
+          <span class="legend-item"><i class="legend-swatch sw-player-path"></i>Your Path</span>
+          <strong id="comparePlayerSteps" class="mono-value">-- steps</strong>
+        </div>
+        <div class="compare-legend-row">
+          <span class="legend-item"><i class="legend-swatch sw-optimal-path"></i>Optimal BFS</span>
+          <strong id="compareOptimalSteps" class="mono-value">-- steps</strong>
+        </div>
+      </div>
+
+      <div class="mode-hud-btn-grid">
+        <button id="compareGhostBtn" type="button" class="btn btn-sm">Ghost Replay</button>
+        <button id="compareBackBtn" type="button" class="btn btn-primary btn-sm">Back to Result</button>
+      </div>
+    </aside>
+
     <!-- Pause Menu Overlay -->
     <div id="pauseOverlay" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
       <div class="modal-card">

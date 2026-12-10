@@ -85,6 +85,25 @@ async function boot() {
   const raceSkipBtn = document.getElementById('raceSkipBtn');
   const raceBackBtn = document.getElementById('raceBackBtn');
 
+  const replayHudPanel = document.getElementById('replayHudPanel');
+  const replayPhaseBadge = document.getElementById('replayPhaseBadge');
+  const replayPlayerStep = document.getElementById('replayPlayerStep');
+  const replayOptimalStep = document.getElementById('replayOptimalStep');
+  const replayOptimalToggle = document.getElementById('replayOptimalToggle');
+  const replayOptimalState = document.getElementById('replayOptimalState');
+  const replayPlayPauseBtn = document.getElementById('replayPlayPauseBtn');
+  const replaySpeedBtns = Array.from(document.querySelectorAll('[data-replay-speed]'));
+  const replayCameraBtn = document.getElementById('replayCameraBtn');
+  const replayRestartBtn = document.getElementById('replayRestartBtn');
+  const replayBackBtn = document.getElementById('replayBackBtn');
+
+  const compareHudPanel = document.getElementById('compareHudPanel');
+  const compareRoutesBadge = document.getElementById('compareRoutesBadge');
+  const comparePlayerSteps = document.getElementById('comparePlayerSteps');
+  const compareOptimalSteps = document.getElementById('compareOptimalSteps');
+  const compareGhostBtn = document.getElementById('compareGhostBtn');
+  const compareBackBtn = document.getElementById('compareBackBtn');
+
   const pauseOverlay = document.getElementById('pauseOverlay');
   const pauseResumeBtn = document.getElementById('pauseResumeBtn');
   const pauseRestartBtn = document.getElementById('pauseRestartBtn');
@@ -196,13 +215,21 @@ async function boot() {
     modeMetaBadge.textContent = `${mazeConfig.rows}x${mazeConfig.cols} ${diffLabel}${dailyTag}`;
 
     if (activeGameView !== 'play') {
-      stepsReadout.textContent = activeGameView === 'solve'
-        ? solveStepReadout.textContent
-        : '--';
+      if (activeGameView === 'solve') {
+        stepsReadout.textContent = solveStepReadout.textContent;
+      } else if (activeGameView === 'replay') {
+        stepsReadout.textContent = replayPlayerStep.textContent;
+      } else if (activeGameView === 'compare') {
+        stepsReadout.textContent = comparePlayerSteps.textContent;
+      } else {
+        stepsReadout.textContent = '--';
+      }
       hintsReadout.textContent = '--';
       shiftsReadout.textContent = '0';
       wallShiftsCell.classList.add('is-hidden');
-      pauseBtn.textContent = 'Mode Select (Esc)';
+      pauseBtn.textContent = (activeGameView === 'replay' || activeGameView === 'compare')
+        ? 'Back to Result (Esc)'
+        : 'Mode Select (Esc)';
       return;
     }
 
@@ -235,6 +262,8 @@ async function boot() {
         cameraBtn.classList.toggle('is-active', camMode === 'overview');
         solveCameraBtn.textContent = `Camera: ${label}`;
         solveCameraBtn.classList.toggle('is-active', camMode === 'overview');
+        replayCameraBtn.textContent = `Camera: ${label}`;
+        replayCameraBtn.classList.toggle('is-active', camMode === 'overview');
       },
       onFlyoverSkip() {
         showToast('Flyover skipped', 1400);
@@ -359,6 +388,31 @@ async function boot() {
     }
   }
 
+  function syncReplayHud(snapshot) {
+    if (!snapshot || snapshot.mode !== 'replay') return;
+
+    const isDone = snapshot.phase === 'complete';
+    replayPhaseBadge.textContent = isDone ? 'Complete' : 'Replaying';
+    replayPhaseBadge.className = `badge-pill ${isDone ? 'is-complete' : 'is-bfs'}`;
+
+    replayPlayerStep.textContent = `${snapshot.playerStep} / ${snapshot.totalPlayerSteps}`;
+    replayOptimalStep.textContent = snapshot.showOptimalGhost
+      ? `${snapshot.optimalStep} / ${snapshot.totalOptimalSteps}`
+      : '--';
+
+    replayOptimalToggle.classList.toggle('is-active', Boolean(snapshot.showOptimalGhost));
+    replayOptimalToggle.setAttribute('aria-pressed', String(Boolean(snapshot.showOptimalGhost)));
+    replayOptimalState.textContent = snapshot.showOptimalGhost ? 'On' : 'Off';
+
+    replayPlayPauseBtn.textContent = snapshot.paused ? 'Play' : 'Pause';
+    replaySpeedBtns.forEach((btn) => {
+      btn.classList.toggle('is-active', Number(btn.dataset.replaySpeed) === snapshot.speed);
+    });
+
+    stepsReadout.textContent = `${snapshot.playerStep} / ${snapshot.totalPlayerSteps}`;
+    minimapCoords.textContent = snapshot.showOptimalGhost ? 'Dual Ghost' : 'Ghost Replay';
+  }
+
   const playbackController = createPlaybackController({
     mazeRenderer,
     pathVisualizer,
@@ -369,6 +423,8 @@ async function boot() {
       onStateChange(snapshot) {
         if (snapshot.mode === 'solve') {
           syncSolveHud(snapshot);
+        } else if (snapshot.mode === 'replay') {
+          syncReplayHud(snapshot);
         }
       },
       onComplete(snapshot) {
@@ -381,6 +437,8 @@ async function boot() {
               screenManager.goTo('result');
             }
           }, 1200);
+        } else if (snapshot.mode === 'replay') {
+          syncReplayHud(snapshot);
         }
       },
       onSkipToResult(snapshot) {
@@ -532,6 +590,8 @@ async function boot() {
     solveHudPanel.classList.add('is-hidden');
     raceTelemetryBar.classList.add('is-hidden');
     raceHudPanel.classList.add('is-hidden');
+    replayHudPanel.classList.add('is-hidden');
+    compareHudPanel.classList.add('is-hidden');
   }
 
   async function launchPlaySession({ regenerate = false, playFlyover = true } = {}) {
@@ -704,6 +764,128 @@ async function boot() {
     }
   }
 
+  async function launchGhostReplay(session) {
+    if (isTransitioning || !session || !session.maze) return;
+    isTransitioning = true;
+    if (victoryDelayTimer) {
+      clearTimeout(victoryDelayTimer);
+      victoryDelayTimer = null;
+    }
+    playbackController.stop();
+    raceController.stop();
+    activeGameView = 'replay';
+    activeHint = null;
+    mazeRenderer.clearHint();
+    setPaused(false);
+    hideAllModeHuds();
+    hintBtn.classList.add('is-hidden');
+    gameControlsHint.classList.add('is-hidden');
+    minimapCard.classList.remove('is-hidden');
+
+    const { hero, world } = appState.state;
+    screenManager.showLoading('Loading Ghost Replay...');
+
+    try {
+      currentSession = null;
+      timerReadout.textContent = formatTimer(session.elapsedSeconds || 0);
+
+      mazeRenderer.buildMaze(session.maze, { fogOfWar: false });
+      mazeRenderer.applyBiome(world);
+
+      await screenManager.goTo('game', { force: true });
+      stageController.setMode('maze');
+
+      const snapshot = await playbackController.startGhostReplay({
+        maze: session.maze,
+        moveHistory: session.moveHistory || [],
+        optimalPath: session.optimalPath || [],
+        heroId: hero.modelId,
+        showOptimal: false
+      });
+
+      syncReplayHud(snapshot);
+      replayHudPanel.classList.remove('is-hidden');
+      updateHudTelemetry();
+    } catch (err) {
+      showToast(`Ghost Replay error: ${err.message}`, 3200);
+    } finally {
+      screenManager.hideLoading();
+      isTransitioning = false;
+    }
+  }
+
+  async function launchCompare3D(session) {
+    if (isTransitioning || !session || !session.maze) return;
+    isTransitioning = true;
+    if (victoryDelayTimer) {
+      clearTimeout(victoryDelayTimer);
+      victoryDelayTimer = null;
+    }
+    playbackController.stop();
+    raceController.stop();
+    activeGameView = 'compare';
+    activeHint = null;
+    mazeRenderer.clearHint();
+    setPaused(false);
+    hideAllModeHuds();
+    hintBtn.classList.add('is-hidden');
+    gameControlsHint.classList.add('is-hidden');
+    minimapCard.classList.remove('is-hidden');
+
+    const world = appState.state.world;
+    screenManager.showLoading('Preparing 3D Comparison...');
+
+    try {
+      currentSession = null;
+      timerReadout.textContent = formatTimer(session.elapsedSeconds || 0);
+
+      mazeRenderer.buildMaze(session.maze, { fogOfWar: false });
+      mazeRenderer.applyBiome(world);
+      pathVisualizer.initForMaze(session.maze);
+      pathVisualizer.clearAll();
+
+      const optimalPath = Array.isArray(session.optimalPath) ? session.optimalPath : [];
+      const moveHistory = Array.isArray(session.moveHistory) ? session.moveHistory : [];
+      pathVisualizer.setPathCells(optimalPath, 'optimal');
+      pathVisualizer.setPathCells(moveHistory, 'player');
+
+      await screenManager.goTo('game', { force: true });
+      stageController.setMode('maze');
+      playerController.setPreviewOverview(session.maze);
+      playerController.heroGroup.visible = false;
+
+      minimap.resetSession({
+        maze: session.maze,
+        playerPos: session.maze.start,
+        fogOfWar: false
+      });
+      minimap.updateState({
+        paths: [
+          { cells: optimalPath, color: '#16a34a', widthScale: 0.16 },
+          { cells: moveHistory, color: '#818cf8', widthScale: 0.16, dashed: true }
+        ],
+        actors: []
+      });
+      minimap.render(0);
+
+      const playerSteps = session.steps ?? Math.max(0, moveHistory.length - 1);
+      const optimalSteps = session.optimalSteps ?? Math.max(0, optimalPath.length - 1);
+      compareRoutesBadge.textContent = `Routes: ${session.shortestPathCount ?? '--'}`;
+      comparePlayerSteps.textContent = `${playerSteps} steps`;
+      compareOptimalSteps.textContent = `${optimalSteps} steps`;
+      compareGhostBtn.disabled = moveHistory.length < 2;
+      minimapCoords.textContent = '3D Compare';
+
+      compareHudPanel.classList.remove('is-hidden');
+      updateHudTelemetry();
+    } catch (err) {
+      showToast(`3D Comparison error: ${err.message}`, 3200);
+    } finally {
+      screenManager.hideLoading();
+      isTransitioning = false;
+    }
+  }
+
   function launchCurrentMode() {
     const modeType = appState.state.mode.type;
     if (modeType === 'play') {
@@ -801,7 +983,9 @@ async function boot() {
     onRunRace: () => {
       appState.setMode({ type: 'race' });
       return launchRace();
-    }
+    },
+    onStartGhostReplay: (session) => launchGhostReplay(session),
+    onCompare3D: (session) => launchCompare3D(session)
   });
 
   const statsScreen = createStatsScreen({
@@ -868,6 +1052,8 @@ async function boot() {
       pathVisualizer.clearAll();
       hideAllModeHuds();
       setPaused(false);
+      playerController.heroGroup.visible = true;
+      playerController.setExternalMode(false);
       playerController.setInputEnabled(false);
     }
   });
@@ -900,6 +1086,8 @@ async function boot() {
   pauseBtn.addEventListener('click', () => {
     if (activeGameView === 'play') {
       setPaused(!isPaused);
+    } else if (activeGameView === 'replay' || activeGameView === 'compare') {
+      screenManager.goTo('result');
     } else {
       screenManager.goTo('mode');
     }
@@ -954,6 +1142,41 @@ async function boot() {
     screenManager.goTo('mode');
   });
 
+  // Ghost Replay HUD Controls
+  replayOptimalToggle.addEventListener('click', async () => {
+    const cur = playbackController.getSnapshot();
+    const next = await playbackController.setShowOptimalGhost(!cur.showOptimalGhost);
+    syncReplayHud(next);
+  });
+  replayPlayPauseBtn.addEventListener('click', () => {
+    playbackController.togglePaused();
+  });
+  replaySpeedBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      playbackController.setSpeed(Number(btn.dataset.replaySpeed));
+    });
+  });
+  replayCameraBtn.addEventListener('click', () => {
+    playerController.toggleCameraMode();
+  });
+  replayRestartBtn.addEventListener('click', () => {
+    playbackController.restart();
+  });
+  replayBackBtn.addEventListener('click', () => {
+    screenManager.goTo('result');
+  });
+
+  // 3D Compare HUD Controls
+  compareGhostBtn.addEventListener('click', () => {
+    const last = appState.state.lastResult;
+    if (last && last.completed) {
+      launchGhostReplay(last);
+    }
+  });
+  compareBackBtn.addEventListener('click', () => {
+    screenManager.goTo('result');
+  });
+
   pauseResumeBtn.addEventListener('click', () => setPaused(false));
   pauseRestartBtn.addEventListener('click', () => launchPlaySession({ regenerate: false, playFlyover: false }));
   pauseGraphicsBtn.addEventListener('click', () => {
@@ -980,6 +1203,8 @@ async function boot() {
       e.preventDefault();
       if (activeGameView === 'play') {
         setPaused(!isPaused);
+      } else if (activeGameView === 'replay' || activeGameView === 'compare') {
+        screenManager.goTo('result');
       } else {
         screenManager.goTo('mode');
       }
@@ -989,9 +1214,9 @@ async function boot() {
     } else if (!isPaused && k === 'c') {
       e.preventDefault();
       playerController.toggleCameraMode();
-    } else if (!isPaused && k === ' ' && (activeGameView === 'solve' || activeGameView === 'race')) {
+    } else if (!isPaused && k === ' ' && (activeGameView === 'solve' || activeGameView === 'race' || activeGameView === 'replay')) {
       e.preventDefault();
-      if (activeGameView === 'solve') {
+      if (activeGameView === 'solve' || activeGameView === 'replay') {
         playbackController.togglePaused();
       } else {
         raceController.togglePaused();
@@ -1131,6 +1356,8 @@ async function boot() {
           activePlayMs += dt * 1000;
           timerReadout.textContent = formatTimer(activePlayMs / 1000);
         }
+      } else if (activeGameView === 'compare') {
+        minimap.render(elapsed);
       }
     } else {
       stageController.update(dt, elapsed);

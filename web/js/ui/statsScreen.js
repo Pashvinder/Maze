@@ -60,6 +60,16 @@ export function createStatsScreen({
             </div>
           </div>
 
+          <div class="stats-toolbar">
+            <span class="field-label">Leaderboard Filter</span>
+            <div class="stats-filter-tabs" role="tablist" aria-label="Filter Leaderboard by Difficulty">
+              <button type="button" class="seg-btn btn-sm is-active" data-stats-filter="ALL">All</button>
+              <button type="button" class="seg-btn btn-sm" data-stats-filter="EASY">Easy</button>
+              <button type="button" class="seg-btn btn-sm" data-stats-filter="MEDIUM">Medium</button>
+              <button type="button" class="seg-btn btn-sm" data-stats-filter="HARD">Hard</button>
+            </div>
+          </div>
+
           <div class="leaderboard-wrap">
             <table class="leaderboard-table">
               <thead>
@@ -93,49 +103,77 @@ export function createStatsScreen({
   const generatedEl = container.querySelector('#statGenerated');
   const solvedEl = container.querySelector('#statSolved');
   const savedEl = container.querySelector('#statSaved');
+  const filterBtns = Array.from(container.querySelectorAll('[data-stats-filter]'));
   const tbodyEl = container.querySelector('#statsLeaderboardBody');
   const refreshBtn = container.querySelector('#statsRefreshBtn');
   const backBtn = container.querySelector('#statsBackBtn');
 
   let returnScreen = 'menu';
+  let activeFilter = 'ALL';
+  let cachedEntries = [];
+
+  function renderTable() {
+    filterBtns.forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.statsFilter === activeFilter);
+    });
+
+    const filtered = activeFilter === 'ALL'
+      ? cachedEntries
+      : cachedEntries.filter((entry) => String(entry.difficulty || 'MEDIUM').toUpperCase() === activeFilter);
+
+    if (cachedEntries.length === 0) {
+      tbodyEl.innerHTML = `
+        <tr>
+          <td colspan="8" class="empty-table-cell">
+            No completed runs recorded yet. Solve a maze in Play Yourself mode to enter the leaderboard.
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    if (filtered.length === 0) {
+      const diffWord = activeFilter.charAt(0) + activeFilter.slice(1).toLowerCase();
+      tbodyEl.innerHTML = `
+        <tr>
+          <td colspan="8" class="empty-table-cell">
+            No ${escapeHtml(diffWord)} runs recorded yet.
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    tbodyEl.innerHTML = filtered.map((entry, idx) => {
+      const diff = String(entry.difficulty || 'MEDIUM');
+      const diffLabel = diff.charAt(0) + diff.slice(1).toLowerCase();
+      return `
+        <tr>
+          <td class="mono-muted">${idx + 1}</td>
+          <td class="player-col">${escapeHtml(entry.playerName || 'Explorer')}</td>
+          <td class="mono-value mono-accent">${entry.score ?? 0}</td>
+          <td>${buildStarsHtml(entry.stars)}</td>
+          <td class="mono-value">${entry.steps ?? 0} / ${entry.optimalSteps ?? 0}</td>
+          <td>${escapeHtml(diffLabel)}</td>
+          <td class="mono-muted">${entry.rows ?? 10}x${entry.cols ?? 10}</td>
+          <td class="mono-muted">${formatDuration(entry.timeSeconds ?? 0)}</td>
+        </tr>
+      `;
+    }).join('');
+  }
 
   async function refresh() {
     refreshBtn.disabled = true;
     try {
       const data = await api.getStats();
       const stats = data.stats || {};
-      const entries = Array.isArray(data.leaderboard) ? data.leaderboard : [];
+      cachedEntries = Array.isArray(data.leaderboard) ? data.leaderboard : [];
 
       generatedEl.textContent = String(stats.mazesGenerated ?? 0);
       solvedEl.textContent = String(stats.mazesSolved ?? 0);
       savedEl.textContent = String(stats.mazesSaved ?? 0);
 
-      if (entries.length === 0) {
-        tbodyEl.innerHTML = `
-          <tr>
-            <td colspan="8" class="empty-table-cell">
-              No completed runs recorded yet. Solve a maze in Play Yourself mode to enter the leaderboard.
-            </td>
-          </tr>
-        `;
-      } else {
-        tbodyEl.innerHTML = entries.map((entry, idx) => {
-          const diff = String(entry.difficulty || 'MEDIUM');
-          const diffLabel = diff.charAt(0) + diff.slice(1).toLowerCase();
-          return `
-            <tr>
-              <td class="mono-muted">${idx + 1}</td>
-              <td class="player-col">${escapeHtml(entry.playerName || 'Explorer')}</td>
-              <td class="mono-value mono-accent">${entry.score ?? 0}</td>
-              <td>${buildStarsHtml(entry.stars)}</td>
-              <td class="mono-value">${entry.steps ?? 0} / ${entry.optimalSteps ?? 0}</td>
-              <td>${escapeHtml(diffLabel)}</td>
-              <td class="mono-muted">${entry.rows ?? 10}x${entry.cols ?? 10}</td>
-              <td class="mono-muted">${formatDuration(entry.timeSeconds ?? 0)}</td>
-            </tr>
-          `;
-        }).join('');
-      }
+      renderTable();
     } catch (err) {
       tbodyEl.innerHTML = `
         <tr>
@@ -147,6 +185,13 @@ export function createStatsScreen({
       refreshBtn.disabled = false;
     }
   }
+
+  filterBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeFilter = btn.dataset.statsFilter || 'ALL';
+      renderTable();
+    });
+  });
 
   async function onEnter(prevId) {
     if (prevId === 'result' || prevId === 'menu') {

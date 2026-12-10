@@ -40,6 +40,150 @@ const ALGO_FULL_LABELS = {
   DFS: 'DFS (Depth-First Search)'
 };
 
+function getGridChar(grid, r, c) {
+  const row = grid[r];
+  return typeof row === 'string' ? row.charAt(c) : row[c];
+}
+
+function drawComparisonCanvas(canvas, session) {
+  if (!canvas || !session || !session.maze || !session.maze.grid) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const rect = canvas.getBoundingClientRect();
+  const cssW = Math.max(200, Math.round(rect.width || canvas.clientWidth || 286));
+  const cssH = Math.max(200, Math.round(rect.height || canvas.clientHeight || 286));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+  }
+
+  ctx.save();
+  ctx.scale(dpr, dpr);
+
+  ctx.fillStyle = '#0c0c0d';
+  ctx.fillRect(0, 0, cssW, cssH);
+
+  const maze = session.maze;
+  const rows = maze.rows;
+  const cols = maze.cols;
+  const grid = maze.grid;
+
+  const pad = 10;
+  const cellSize = Math.floor(Math.min((cssW - pad * 2) / cols, (cssH - pad * 2) / rows));
+  const gridW = cellSize * cols;
+  const gridH = cellSize * rows;
+  const originX = Math.floor((cssW - gridW) * 0.5);
+  const originY = Math.floor((cssH - gridH) * 0.5);
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(originX - 0.5, originY - 0.5, gridW + 1, gridH + 1);
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const x = originX + c * cellSize;
+      const y = originY + r * cellSize;
+      const ch = getGridChar(grid, r, c);
+
+      if (ch === '#') {
+        ctx.fillStyle = '#383b42';
+        ctx.fillRect(x, y, cellSize, cellSize);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+        ctx.fillRect(x, y, cellSize, Math.max(1, Math.floor(cellSize * 0.16)));
+      } else {
+        ctx.fillStyle = '#18191c';
+        ctx.fillRect(x, y, cellSize, cellSize);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+        ctx.lineWidth = 0.5;
+        ctx.strokeRect(x, y, cellSize, cellSize);
+
+        if (ch === 'S') {
+          ctx.fillStyle = 'rgba(88, 204, 140, 0.28)';
+          ctx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
+          ctx.strokeStyle = '#58cc8c';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x + 1.5, y + 1.5, cellSize - 3, cellSize - 3);
+        } else if (ch === 'E') {
+          ctx.fillStyle = 'rgba(224, 180, 103, 0.30)';
+          ctx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
+          ctx.strokeStyle = '#f2c166';
+          ctx.lineWidth = 1.25;
+          ctx.strokeRect(x + 1.5, y + 1.5, cellSize - 3, cellSize - 3);
+        }
+      }
+    }
+  }
+
+  const moveHistory = Array.isArray(session.moveHistory) ? session.moveHistory : [];
+  const optimalPath = Array.isArray(session.optimalPath) ? session.optimalPath : [];
+  const bothPresent = moveHistory.length >= 2 && optimalPath.length >= 2;
+  const shift = bothPresent ? Math.max(1, cellSize * 0.08) : 0;
+
+  // 1. Optimal BFS Path in emerald (#16a34a)
+  if (optimalPath.length >= 2) {
+    ctx.save();
+    ctx.strokeStyle = '#16a34a';
+    ctx.lineWidth = Math.max(2.2, cellSize * 0.24);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < optimalPath.length; i++) {
+      const p = optimalPath[i];
+      const px = originX + (p.col + 0.5) * cellSize - shift;
+      const py = originY + (p.row + 0.5) * cellSize - shift;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 2. Your Path (moveHistory) in bright indigo/white stroke
+  if (moveHistory.length >= 2) {
+    ctx.save();
+    ctx.strokeStyle = '#4f46e5';
+    ctx.lineWidth = Math.max(2.2, cellSize * 0.22);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < moveHistory.length; i++) {
+      const p = moveHistory[i];
+      const px = originX + (p.col + 0.5) * cellSize + shift;
+      const py = originY + (p.row + 0.5) * cellSize + shift;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = '#e5e7eb';
+    ctx.lineWidth = Math.max(1.2, cellSize * 0.12);
+    ctx.setLineDash([Math.max(3, cellSize * 0.28), Math.max(2, cellSize * 0.18)]);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Crisp S and E markers above path lines
+  ctx.font = `700 ${Math.max(8, Math.floor(cellSize * 0.45))}px ui-monospace, Menlo, Consolas, monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const ch = getGridChar(grid, r, c);
+      if (ch === 'S' || ch === 'E') {
+        const cx = originX + (c + 0.5) * cellSize;
+        const cy = originY + (r + 0.5) * cellSize;
+        ctx.fillStyle = ch === 'S' ? '#a4f0c5' : '#f6d594';
+        ctx.fillText(ch, cx, cy);
+      }
+    }
+  }
+
+  ctx.restore();
+}
+
 /**
  * Screen 5 — Victory / Result Screen (Play Mode, Auto Solve Summary, Race Result).
  */
@@ -50,7 +194,9 @@ export function createResultScreen({
   onReplaySameMaze,
   onWatchSolveAgain,
   onPlaySameMaze,
-  onRunRace
+  onRunRace,
+  onStartGhostReplay,
+  onCompare3D
 }) {
   function renderPlayResult(session) {
     const { hero, world, mazeConfig } = appState.state;
@@ -64,65 +210,134 @@ export function createResultScreen({
     const stars = session ? Math.max(0, Math.min(3, Number(session.stars) || 0)) : 0;
     const starsHtml = [1, 2, 3].map((n) => buildStarSvg(n <= stars)).join('');
 
+    const canGhostReplay = Boolean(
+      session &&
+      session.maze &&
+      Array.isArray(session.moveHistory) &&
+      session.moveHistory.length >= 2
+    );
+    const canCompare3D = Boolean(
+      session &&
+      session.maze &&
+      ((Array.isArray(session.moveHistory) && session.moveHistory.length >= 1) ||
+        (Array.isArray(session.optimalPath) && session.optimalPath.length >= 1))
+    );
+
+    const playerSteps = session ? (session.steps ?? Math.max(0, (session.moveHistory?.length || 1) - 1)) : 0;
+    const optimalSteps = session
+      ? (session.optimalSteps ?? Math.max(0, (session.optimalPath?.length || 1) - 1))
+      : '--';
+    const shortestRoutes = session ? (session.shortestPathCount ?? '--') : '--';
+
     container.innerHTML = `
       <div class="screen-center-wrap">
-        <div class="editorial-card result-card">
+        <div class="editorial-card result-card result-card-play">
           <div class="result-header">
             <div class="eyebrow">Quest Complete</div>
             <h2 class="editorial-title result-title">Maze Cleared</h2>
             <div class="result-meta-tag">${escapeHtml(playerName)} • ${heroLabel} • ${worldLabel} • ${diffLabel}${dailyTag}</div>
           </div>
 
-          <div class="result-rating-row">
-            <div class="result-stars" aria-label="${stars} of 3 stars">${starsHtml}</div>
-            <div class="result-score-box">
-              <span class="telemetry-key">Final Score</span>
-              <strong class="result-score-val">${session ? (session.score ?? 0) : 0}</strong>
-            </div>
-          </div>
+          <div class="result-play-grid">
+            <div class="result-play-col">
+              <div class="result-rating-row">
+                <div class="result-stars" aria-label="${stars} of 3 stars">${starsHtml}</div>
+                <div class="result-score-box">
+                  <span class="telemetry-key">Final Score</span>
+                  <strong class="result-score-val">${session ? (session.score ?? 0) : 0}</strong>
+                </div>
+              </div>
 
-          <div class="result-metrics">
-            <div class="result-metric-row">
-              <span>Steps vs Optimal BFS</span>
-              <strong>${session ? `${session.steps ?? 0} / ${session.optimalSteps ?? '--'}` : '-- / --'}</strong>
-            </div>
-            <div class="result-metric-row">
-              <span>Total Shortest Paths</span>
-              <strong>${session ? (session.shortestPathCount ?? '--') : '--'}</strong>
-            </div>
-            <div class="result-metric-row">
-              <span>Time Elapsed</span>
-              <strong>${formatDuration(session ? (session.elapsedSeconds ?? 0) : 0)}</strong>
-            </div>
-            <div class="result-metric-row">
-              <span>Hints Used</span>
-              <strong>${session ? (session.hintsUsed ?? 0) : 0}</strong>
-            </div>
-            <div class="result-metric-row">
-              <span>Wall Shifts</span>
-              <strong>${session ? (session.wallShiftsCount ?? 0) : 0}</strong>
-            </div>
-          </div>
+              <div class="result-metrics">
+                <div class="result-metric-row">
+                  <span>Steps vs Optimal BFS</span>
+                  <strong>${session ? `${playerSteps} / ${optimalSteps}` : '-- / --'}</strong>
+                </div>
+                <div class="result-metric-row">
+                  <span>Total Shortest Paths</span>
+                  <strong>${shortestRoutes}</strong>
+                </div>
+                <div class="result-metric-row">
+                  <span>Time Elapsed</span>
+                  <strong>${formatDuration(session ? (session.elapsedSeconds ?? 0) : 0)}</strong>
+                </div>
+                <div class="result-metric-row">
+                  <span>Hints Used</span>
+                  <strong>${session ? (session.hintsUsed ?? 0) : 0}</strong>
+                </div>
+                <div class="result-metric-row">
+                  <span>Wall Shifts</span>
+                  <strong>${session ? (session.wallShiftsCount ?? 0) : 0}</strong>
+                </div>
+              </div>
 
-          <div class="result-actions">
-            <button
-              id="resultGhostBtn"
-              type="button"
-              class="btn result-action-full"
-              disabled
-              title="Coming in Task 4"
-            >
-              <span>Ghost Replay</span>
-              <span class="muted-tag">Phase 6 Replay</span>
-            </button>
-            <button id="resultReplayBtn" type="button" class="btn btn-primary">Replay Same Maze</button>
-            <button id="resultSetupBtn" type="button" class="btn">New Maze Setup</button>
-            <button id="resultLeaderboardBtn" type="button" class="btn">View Leaderboard</button>
-            <button id="resultMenuBtn" type="button" class="btn">Main Menu</button>
+              <div class="result-actions">
+                <button
+                  id="resultGhostBtn"
+                  type="button"
+                  class="btn btn-primary"
+                  ${canGhostReplay ? '' : 'disabled'}
+                >
+                  Ghost Replay
+                </button>
+                <button
+                  id="resultCompare3dBtn"
+                  type="button"
+                  class="btn"
+                  ${canCompare3D ? '' : 'disabled'}
+                >
+                  Compare in 3D
+                </button>
+                <button id="resultReplayBtn" type="button" class="btn">Replay Same Maze</button>
+                <button id="resultSetupBtn" type="button" class="btn">New Maze Setup</button>
+                <button id="resultLeaderboardBtn" type="button" class="btn">View Leaderboard</button>
+                <button id="resultMenuBtn" type="button" class="btn">Main Menu</button>
+              </div>
+            </div>
+
+            <div class="result-compare-card">
+              <div class="result-compare-head">
+                <span class="panel-heading">Path Comparison</span>
+                <span class="mono-muted">Routes: ${shortestRoutes}</span>
+              </div>
+              <div class="result-compare-canvas-wrap">
+                <canvas id="resultCompareCanvas" width="286" height="286" aria-label="2D Path Comparison Map"></canvas>
+              </div>
+              <div class="compare-map-legend">
+                <div class="compare-map-legend-row">
+                  <span class="legend-item"><i class="legend-swatch sw-player-path"></i>Your Path</span>
+                  <strong class="mono-value">${session ? `${playerSteps} steps` : '--'}</strong>
+                </div>
+                <div class="compare-map-legend-row">
+                  <span class="legend-item"><i class="legend-swatch sw-optimal-path"></i>Optimal BFS</span>
+                  <strong class="mono-value">${session ? `${optimalSteps} steps` : '--'}</strong>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
     `;
+
+    const compareCanvas = container.querySelector('#resultCompareCanvas');
+    if (session && compareCanvas) {
+      drawComparisonCanvas(compareCanvas, session);
+      requestAnimationFrame(() => drawComparisonCanvas(compareCanvas, session));
+    }
+
+    const ghostBtn = container.querySelector('#resultGhostBtn');
+    if (ghostBtn && canGhostReplay) {
+      ghostBtn.addEventListener('click', () => {
+        if (onStartGhostReplay) onStartGhostReplay(session);
+      });
+    }
+
+    const compare3dBtn = container.querySelector('#resultCompare3dBtn');
+    if (compare3dBtn && canCompare3D) {
+      compare3dBtn.addEventListener('click', () => {
+        if (onCompare3D) onCompare3D(session);
+      });
+    }
 
     container.querySelector('#resultReplayBtn').addEventListener('click', () => onReplaySameMaze());
     container.querySelector('#resultSetupBtn').addEventListener('click', () => screenManager.goTo('setup'));
