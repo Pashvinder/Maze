@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MazeQuest 3D — Phase 2 API Console</title>
+  <style>
+    :root {
+      --bg: #0b111e;
+      --panel: #131c2e;
+      --panel-alt: #182338;
+      --border: #273652;
+      --text: #e6edf7;
+      --muted: #8fa3c2;
+      --accent: #38bdf8;
+      --accent-dark: #0284c7;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #a855f7;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+
+    header {
+      max-width: 1200px;
+      margin: 0 auto 18px auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.35rem;
+      letter-spacing: 0.02em;
+    }
+
+    .badge {
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .badge.ok {
+      color: #86efac;
+      border-color: rgba(34, 197, 94, 0.45);
+      background: rgba(34, 197, 94, 0.12);
+    }
+
+    .badge.err {
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.45);
+      background: rgba(239, 68, 68, 0.12);
+    }
+
+    .layout {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 18px;
+    }
+
+    @media (max-width: 920px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+
+    .card h2 {
+      margin: 0 0 12px 0;
+      font-size: 1rem;
+      color: var(--accent);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    label {
+      font-size: 0.85rem;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    input[type="text"],
+    input[type="number"],
+    input[type="date"] {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 9px;
+      font-size: 0.88rem;
+    }
+
+    input[type="number"] {
+      width: 72px;
+    }
+
+    button {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 12px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:hover {
+      border-color: var(--accent);
+      background: #1f2e48;
+    }
+
+    button.primary {
+      background: var(--accent-dark);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    button.primary:hover {
+      background: #0369a1;
+    }
+
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 0.86rem;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    .meta-strip strong {
+      color: var(--text);
+    }
+
+    .maze-wrap {
+      overflow: auto;
+      padding: 8px;
+      background: #090e18;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .maze-grid {
+      display: grid;
+      gap: 2px;
+    }
+
+    .cell {
+      width: 28px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.78rem;
+      font-weight: 700;
+      border-radius: 4px;
+      background: #172236;
+      color: #7c93b8;
+      position: relative;
+      user-select: none;
+    }
+
+    .cell.wall {
+      background: #334155;
+      color: #94a3b8;
+    }
+
+    .cell.start {
+      background: rgba(34, 197, 94, 0.28);
+      border: 1px solid var(--green);
+      color: #bbf7d0;
+    }
+
+    .cell.end {
+      background: rgba(245, 158, 11, 0.28);
+      border: 1px solid var(--amber);
+      color: #fde68a;
+    }
+
+    .cell.visited {
+      background: rgba(56, 189, 248, 0.22);
+      color: #bae6fd;
+    }
+
+    .cell.path {
+      background: rgba(168, 85, 247, 0.36);
+      border: 1px solid var(--purple);
+      color: #f3e8ff;
+    }
+
+    .cell.hint {
+      outline: 2px dashed #fde047;
+      outline-offset: -2px;
+    }
+
+    .cell.player {
+      background: #0284c7;
+      color: #fff;
+      box-shadow: 0 0 0 2px #7dd3fc inset;
+    }
+
+    .cell.fog-hidden {
+      background: #060911;
+      color: #202a3c;
+      border-color: #111827;
+    }
+
+    .wasd-pad {
+      display: grid;
+      grid-template-columns: repeat(3, 56px);
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .wasd-pad .empty {
+      visibility: hidden;
+    }
+
+    .status-line {
+      font-size: 0.88rem;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      margin-bottom: 10px;
+    }
+
+    pre {
+      margin: 0;
+      background: #090e18;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      font-size: 0.79rem;
+      color: #cbd5e1;
+      max-height: 330px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>MazeQuest 3D — Phase 2 REST API Console</h1>
+    </div>
+    <div id="healthBadge" class="badge">Checking server...</div>
+  </header>
+
+  <main class="layout">
+    <section>
+      <div class="card">
+        <h2>Maze Preview</h2>
+        <div class="meta-strip" id="mazeMeta">Loading maze...</div>
+        <div class="maze-wrap">
+          <div id="mazeGrid" class="maze-grid"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Generate &amp; Solve</h2>
+        <div class="controls-row">
+          <label>Rows <input type="number" id="rowsInput" min="5" max="20" value="10"></label>
+          <label>Cols <input type="number" id="colsInput" min="5" max="20" value="10"></label>
+          <button onclick="generateMaze('EASY')">Generate Easy</button>
+          <button class="primary" onclick="generateMaze('MEDIUM')">Generate Medium</button>
+          <button onclick="generateMaze('HARD')">Generate Hard</button>
+        </div>
+        <div class="controls-row">
+          <label>Date <input type="date" id="dailyDateInput"></label>
+          <button onclick="generateDaily()">Daily Challenge</button>
+          <button onclick="solveMaze('BFS')">Solve BFS</button>
+          <button onclick="solveMaze('DFS')">Solve DFS</button>
+          <button onclick="raceAlgorithms()">Race</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Play Session (WASD + Hint)</h2>
+        <div class="controls-row">
+          <label>Player <input type="text" id="playerNameInput" value="Explorer"></label>
+          <label><input type="checkbox" id="fogCheckbox"> Fog of War</label>
+          <label><input type="checkbox" id="livingCheckbox"> Living Maze</label>
+          <button class="primary" onclick="startSession()">Start Session</button>
+          <button onclick="requestHint()">Hint</button>
+        </div>
+        <div class="controls-row" style="align-items: flex-start; gap: 18px;">
+          <div class="wasd-pad">
+            <div class="empty"></div>
+            <button onclick="movePlayer('UP')">W / Up</button>
+            <div class="empty"></div>
+            <button onclick="movePlayer('LEFT')">A / Left</button>
+            <button onclick="movePlayer('DOWN')">S / Down</button>
+            <button onclick="movePlayer('RIGHT')">D / Right</button>
+          </div>
+          <div id="sessionSummary" class="meta-strip" style="margin-top: 8px;">
+            No active session. Click Start Session to play.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="card">
+        <h2>API Status &amp; Response</h2>
+        <div id="apiStatus" class="status-line">Ready</div>
+        <pre id="apiOutput">Waiting for request...</pre>
+      </div>
+
+      <div class="card">
+        <h2>Stats &amp; Leaderboard</h2>
+        <div class="controls-row">
+          <button onclick="refreshStats()">Refresh Stats / Leaderboard</button>
+          <span id="statsSummary" class="meta-strip" style="margin-bottom: 0;"></span>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Player</th>
+              <th>Diff</th>
+              <th>Steps</th>
+              <th>Score</th>
+              <th>Stars</th>
+            </tr>
+          </thead>
+          <tbody id="leaderboardBody">
+            <tr><td colspan="5">No entries yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let currentMaze = null;
+    let currentSession = null;
+    let overlayVisited = new Set();
+    let overlayPath = new Set();
+    let hintKey = null;
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function posKey(r, c) {
+      return r + "," + c;
+    }
+
+    function setStatus(label, statusCode, ok) {
+      const el = document.getElementById("apiStatus");
+      el.textContent = label + " — HTTP " + statusCode + (ok ? " (OK)" : " (Error)");
+      el.style.borderColor = ok ? "rgba(34, 197, 94, 0.5)" : "rgba(239, 68, 68, 0.5)";
+    }
+
+    function showResponse(label, statusCode, data) {
+      setStatus(label, statusCode, Boolean(data && data.ok));
+      document.getElementById("apiOutput").textContent = JSON.stringify(data, null, 2);
+    }
+
+    async function apiCall(label, url, options) {
+      try {
+        const res = await fetch(url, options);
+        const data = await res.json();
+        showResponse(label, res.status, data);
+        return { status: res.status, data: data };
+      } catch (err) {
+        setStatus(label, "ERR", false);
+        document.getElementById("apiOutput").textContent = String(err);
+        return null;
+      }
+    }
+
+    function renderMaze() {
+      const gridEl = document.getElementById("mazeGrid");
+      const metaEl = document.getElementById("mazeMeta");
+      if (!currentMaze) {
+        gridEl.innerHTML = "";
+        metaEl.textContent = "No maze loaded.";
+        return;
+      }
+
+      const rows = currentMaze.rows;
+      const cols = currentMaze.cols;
+      gridEl.style.gridTemplateColumns = "repeat(" + cols + ", 28px)";
+      gridEl.innerHTML = "";
+
+      metaEl.innerHTML =
+        "<span>Size: <strong>" + rows + " x " + cols + "</strong></span>" +
+        "<span>Solvable: <strong>" + currentMaze.solvable + "</strong></span>" +
+        "<span>Shortest Length: <strong>" + currentMaze.shortestPathLength + "</strong></span>" +
+        "<span>Shortest Paths: <strong>" + currentMaze.shortestPathCount + "</strong></span>";
+
+      const visible = currentSession ? currentSession.visibleCells : null;
+      const playerPos = currentSession ? currentSession.playerPos : null;
+
+      for (let r = 0; r < rows; r++) {
+        const rowStr = currentMaze.grid[r];
+        for (let c = 0; c < cols; c++) {
+          const ch = rowStr.charAt(c);
+          const cell = document.createElement("div");
+          cell.className = "cell";
+          const key = posKey(r, c);
+          const isVisible = !visible || (visible[r] && visible[r][c]);
+
+          if (!isVisible) {
+            cell.classList.add("fog-hidden");
+            cell.textContent = "?";
+          } else {
+            if (ch === "#") {
+              cell.classList.add("wall");
+              cell.textContent = "#";
+            } else if (ch === "S") {
+              cell.classList.add("start");
+              cell.textContent = "S";
+            } else if (ch === "E") {
+              cell.classList.add("end");
+              cell.textContent = "E";
+            } else {
+              cell.textContent = "";
+            }
+
+            if (overlayVisited.has(key) && ch !== "S" && ch !== "E") {
+              cell.classList.add("visited");
+            }
+            if (overlayPath.has(key) && ch !== "S" && ch !== "E") {
+              cell.classList.add("path");
+              cell.textContent = "*";
+            }
+            if (hintKey === key) {
+              cell.classList.add("hint");
+            }
+            if (playerPos && playerPos.row === r && playerPos.col === c) {
+              cell.classList.add("player");
+              cell.textContent = "P";
+            }
+          }
+          gridEl.appendChild(cell);
+        }
+      }
+    }
+
+    function updateSessionSummary() {
+      const el = document.getElementById("sessionSummary");
+      if (!currentSession) {
+        el.textContent = "No active session. Click Start Session to play.";
+        return;
+      }
+      el.innerHTML =
+        "<span>Player: <strong>" + escapeHtml(currentSession.playerName) + "</strong></span>" +
+        "<span>Pos: <strong>(" + currentSession.playerPos.row + "," + currentSession.playerPos.col + ")</strong></span>" +
+        "<span>Steps: <strong>" + currentSession.steps + " / " + currentSession.optimalSteps + "</strong></span>" +
+        "<span>Hints: <strong>" + currentSession.hintsUsed + "</strong></span>" +
+        "<span>Wall Shifts: <strong>" + currentSession.wallShiftsCount + "</strong></span>" +
+        "<span>Completed: <strong>" + Boolean(currentSession.completed) + "</strong></span>" +
+        (currentSession.completed
+          ? "<span>Score: <strong>" + currentSession.score + " (" + currentSession.stars + "★)</strong></span>"
+          : "");
+    }
+
+    async function checkHealth() {
+      const badge = document.getElementById("healthBadge");
+      const res = await apiCall("GET /api/health", "/api/health");
+      if (res && res.data && res.data.ok) {
+        badge.textContent = res.data.status;
+        badge.className = "badge ok";
+      } else {
+        badge.textContent = "Server Unavailable";
+        badge.className = "badge err";
+      }
+    }
+
+    async function loadCurrentMaze() {
+      const res = await apiCall("GET /api/maze", "/api/maze");
+      if (res && res.data && res.data.ok) {
+        currentMaze = res.data.maze;
+        renderMaze();
+      }
+    }
+
+    async function generateMaze(difficulty) {
+      const rows = Number(document.getElementById("rowsInput").value) || 10;
+      const cols = Number(document.getElementById("colsInput").value) || 10;
+      overlayVisited.clear();
+      overlayPath.clear();
+      hintKey = null;
+      currentSession = null;
+      updateSessionSummary();
+
+      const res = await apiCall("POST /api/maze/generate", "/api/maze/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rows: rows, cols: cols, difficulty: difficulty })
+      });
+      if (res && res.data && res.data.ok) {
+        currentMaze = res.data.maze;
+        renderMaze();
+      }
+    }
+
+    async function generateDaily() {
+      const rows = Number(document.getElementById("rowsInput").value) || 10;
+      const cols = Number(document.getElementById("colsInput").value) || 10;
+      const date = document.getElementById("dailyDateInput").value || "";
+      overlayVisited.clear();
+      overlayPath.clear();
+      hintKey = null;
+      currentSession = null;
+      updateSessionSummary();
+
+      const res = await apiCall("POST /api/maze/daily", "/api/maze/daily", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rows: rows, cols: cols, date: date })
+      });
+      if (res && res.data && res.data.ok) {
+        currentMaze = res.data.maze;
+        renderMaze();
+      }
+    }
+
+    async function solveMaze(algo) {
+      const res = await apiCall("GET /api/solve?algo=" + algo, "/api/solve?algo=" + encodeURIComponent(algo));
+      if (res && res.data && res.data.ok && res.data.result) {
+        overlayVisited = new Set(res.data.result.visitedOrder.map(function (p) { return posKey(p.row, p.col); }));
+        overlayPath = new Set(res.data.result.path.map(function (p) { return posKey(p.row, p.col); }));
+        renderMaze();
+      }
+    }
+
+    async function raceAlgorithms() {
+      const res = await apiCall("GET /api/race", "/api/race");
+      if (res && res.data && res.data.ok && res.data.bfs) {
+        overlayVisited = new Set(res.data.bfs.visitedOrder.map(function (p) { return posKey(p.row, p.col); }));
+        overlayPath = new Set(res.data.bfs.path.map(function (p) { return posKey(p.row, p.col); }));
+        renderMaze();
+      }
+    }
+
+    async function startSession() {
+      const playerName = document.getElementById("playerNameInput").value || "Player";
+      const fogOfWar = document.getElementById("fogCheckbox").checked;
+      const livingMaze = document.getElementById("livingCheckbox").checked;
+      overlayVisited.clear();
+      overlayPath.clear();
+      hintKey = null;
+
+      const res = await apiCall("POST /api/session/start", "/api/session/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          playerName: playerName,
+          difficulty: "MEDIUM",
+          fogOfWar: fogOfWar,
+          livingMaze: livingMaze
+        })
+      });
+      if (res && res.data && res.data.ok) {
+        currentSession = res.data.session;
+        currentMaze = currentSession.maze;
+        updateSessionSummary();
+        renderMaze();
+      }
+    }
+
+    async function movePlayer(direction) {
+      const res = await apiCall("POST /api/session/move", "/api/session/move", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ direction: direction })
+      });
+      if (res && res.data && res.data.ok) {
+        hintKey = null;
+        currentSession = res.data.session;
+        currentMaze = currentSession.maze;
+        if (currentSession.completed && currentSession.optimalPath) {
+          overlayPath = new Set(currentSession.optimalPath.map(function (p) { return posKey(p.row, p.col); }));
+          refreshStats();
+        }
+        updateSessionSummary();
+        renderMaze();
+      }
+    }
+
+    async function requestHint() {
+      const res = await apiCall("POST /api/session/hint", "/api/session/hint", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}"
+      });
+      if (res && res.data && res.data.ok && res.data.hint) {
+        hintKey = posKey(res.data.hint.row, res.data.hint.col);
+        if (currentSession) {
+          currentSession.hintsUsed = res.data.hintsUsed;
+          updateSessionSummary();
+        }
+        renderMaze();
+      }
+    }
+
+    async function refreshStats() {
+      const res = await apiCall("GET /api/stats", "/api/stats");
+      if (res && res.data && res.data.ok) {
+        const s = res.data.stats;
+        document.getElementById("statsSummary").innerHTML =
+          "<span>Generated: <strong>" + s.mazesGenerated + "</strong></span>" +
+          "<span>Solved: <strong>" + s.mazesSolved + "</strong></span>" +
+          "<span>Saved: <strong>" + s.mazesSaved + "</strong></span>";
+
+        const tbody = document.getElementById("leaderboardBody");
+        const list = res.data.leaderboard || [];
+        if (list.length === 0) {
+          tbody.innerHTML = "<tr><td colspan='5'>No entries yet.</td></tr>";
+        } else {
+          tbody.innerHTML = list.map(function (entry) {
+            return "<tr><td>" + escapeHtml(entry.playerName) + "</td><td>" + escapeHtml(entry.difficulty) +
+              "</td><td>" + entry.steps + "/" + entry.optimalSteps +
+              "</td><td>" + entry.score + "</td><td>" + entry.stars + "★</td></tr>";
+          }).join("");
+        }
+      }
+    }
+
+    document.addEventListener("keydown", function (event) {
+      const tag = event.target && event.target.tagName ? event.target.tagName.toLowerCase() : "";
+      if (tag === "input" || tag === "textarea" || !currentSession) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === "w" || event.key === "ArrowUp") {
+        event.preventDefault();
+        movePlayer("UP");
+      } else if (key === "s" || event.key === "ArrowDown") {
+        event.preventDefault();
+        movePlayer("DOWN");
+      } else if (key === "a" || event.key === "ArrowLeft") {
+        event.preventDefault();
+        movePlayer("LEFT");
+      } else if (key === "d" || event.key === "ArrowRight") {
+        event.preventDefault();
+        movePlayer("RIGHT");
+      }
+    });
+
+    window.addEventListener("DOMContentLoaded", async function () {
+      await checkHealth();
+      await loadCurrentMaze();
+      await refreshStats();
+    });
+  </script>
+</body>
+</html>
