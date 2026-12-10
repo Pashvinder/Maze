@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MazeQuest 3D — Phase 3 Look Test</title>
+  <title>MazeQuest 3D</title>
   <link rel="icon" type="image/png" href="./favicon.png">
-  <link rel="stylesheet" href="./css/looktest.css">
+  <link rel="stylesheet" href="./css/game.css">
   <script type="importmap">
   {
     "imports": {
@@ -16,28 +16,85 @@
   </script>
 </head>
 <body>
-  <canvas id="viewport" aria-label="MazeQuest 3D Viewport"></canvas>
+  <canvas id="viewport" aria-label="MazeQuest 3D Game Viewport"></canvas>
 
+  <!-- Minimal Dark Top HUD Bar -->
   <header class="topbar">
-    <div class="brand">
+    <div class="topbar-left">
       <h1 class="brand-title">MazeQuest 3D</h1>
-      <span id="statusBadge" class="status-pill">Initializing...</span>
+      <span id="modeMetaBadge" class="meta-pill">10x10 Medium</span>
     </div>
+
+    <div class="hud-stats" aria-label="Session Telemetry">
+      <div class="stat-cell">
+        <span class="stat-label">Steps</span>
+        <strong id="stepsReadout" class="stat-value">0 / --</strong>
+      </div>
+      <div class="stat-cell">
+        <span class="stat-label">Time</span>
+        <strong id="timerReadout" class="stat-value">00:00</strong>
+      </div>
+      <div class="stat-cell">
+        <span class="stat-label">Hints</span>
+        <strong id="hintsReadout" class="stat-value">0</strong>
+      </div>
+      <div id="wallShiftsCell" class="stat-cell is-hidden">
+        <span class="stat-label">Wall Shifts</span>
+        <strong id="shiftsReadout" class="stat-value">0</strong>
+      </div>
+    </div>
+
     <div class="topbar-actions">
-      <a class="nav-link" href="./api-test.html">Phase 2 API Console</a>
+      <button id="hintBtn" type="button" class="hud-btn">Hint (H)</button>
+      <button id="cameraBtn" type="button" class="hud-btn">Camera (C): Follow</button>
+      <button id="newMazeBtn" type="button" class="hud-btn hud-btn-primary">New Maze</button>
+      <button id="optionsToggleBtn" type="button" class="hud-btn" aria-expanded="false">Options</button>
     </div>
   </header>
 
-  <aside id="hudDock" class="hud-dock" aria-label="Look Test Controls">
-    <div class="hud-header">
-      <span class="hud-heading">Look Test Inspector</span>
-      <button id="collapseBtn" type="button" class="btn-subtle" aria-expanded="true">Collapse</button>
+  <!-- Top-Right 2D Minimap -->
+  <aside class="minimap-card" aria-label="Maze Minimap">
+    <div class="minimap-header">
+      <span class="panel-heading">Minimap</span>
+      <span id="minimapCoords" class="mono-muted">(0, 0)</span>
+    </div>
+    <canvas id="minimapCanvas" width="184" height="184" aria-label="2D Maze Minimap"></canvas>
+  </aside>
+
+  <!-- Collapsible Controls / Options Drawer -->
+  <aside id="optionsDrawer" class="options-drawer is-collapsed" aria-label="Controls and Options">
+    <div class="drawer-header">
+      <span class="panel-heading">Controls &amp; Options</span>
+      <span id="fpsBadge" class="fps-badge">-- FPS</span>
     </div>
 
-    <div class="hud-body">
+    <div class="drawer-body">
       <section class="control-group">
-        <div class="group-label">World Biome</div>
-        <div class="btn-row">
+        <div class="label-row">
+          <span class="group-label">Maze Size</span>
+          <strong id="sizeValueLabel" class="mono-value">10 x 10</strong>
+        </div>
+        <input id="sizeSlider" class="range-input" type="range" min="5" max="20" step="1" value="10">
+        <div class="btn-row-4">
+          <button type="button" class="seg-btn" data-size="5">5x5</button>
+          <button type="button" class="seg-btn is-active" data-size="10">10x10</button>
+          <button type="button" class="seg-btn" data-size="15">15x15</button>
+          <button type="button" class="seg-btn" data-size="20">20x20</button>
+        </div>
+      </section>
+
+      <section class="control-group">
+        <div class="group-label">Difficulty</div>
+        <div class="btn-row-3">
+          <button type="button" class="seg-btn" data-difficulty="EASY">Easy</button>
+          <button type="button" class="seg-btn is-active" data-difficulty="MEDIUM">Medium</button>
+          <button type="button" class="seg-btn" data-difficulty="HARD">Hard</button>
+        </div>
+      </section>
+
+      <section class="control-group">
+        <div class="group-label">Biome</div>
+        <div class="btn-row-3">
           <button type="button" class="seg-btn is-active" data-biome="dungeon">Dungeon</button>
           <button type="button" class="seg-btn" data-biome="jungle">Jungle</button>
           <button type="button" class="seg-btn" data-biome="ice">Ice</button>
@@ -46,7 +103,7 @@
 
       <section class="control-group">
         <div class="group-label">Explorer Hero</div>
-        <div class="btn-row">
+        <div class="btn-row-3">
           <button type="button" class="seg-btn is-active" data-hero="knight">Knight</button>
           <button type="button" class="seg-btn" data-hero="ranger">Ranger</button>
           <button type="button" class="seg-btn" data-hero="mage">Mage</button>
@@ -59,29 +116,16 @@
       </section>
 
       <section class="control-group">
-        <div class="group-label">Animation Preview</div>
-        <div class="btn-row">
-          <button type="button" class="seg-btn is-active" data-anim="idle">Idle</button>
-          <button type="button" class="seg-btn" data-anim="run">Run</button>
-          <button type="button" class="seg-btn" data-anim="victory">Victory</button>
-        </div>
-      </section>
-
-      <section class="control-group">
-        <div class="group-label">Rendering &amp; Camera</div>
+        <div class="group-label">Game Modifiers &amp; Graphics</div>
         <div class="stack-row">
-          <button id="fogToggleBtn" type="button" class="toggle-btn">Fog of War (Torch): Off</button>
+          <button id="fogToggleBtn" type="button" class="toggle-btn">Fog of War: Off</button>
+          <button id="livingToggleBtn" type="button" class="toggle-btn">Living Maze: Off</button>
           <button id="graphicsToggleBtn" type="button" class="toggle-btn is-active">Graphics: High</button>
-          <button id="cameraToggleBtn" type="button" class="toggle-btn">Camera: Follow</button>
-          <button id="resetHeroBtn" type="button" class="toggle-btn">Reset to Start Rune</button>
+          <button id="restartBtn" type="button" class="toggle-btn">Restart Current Maze (R)</button>
         </div>
       </section>
 
       <section class="telemetry-panel" aria-label="Render Telemetry">
-        <div class="telemetry-row">
-          <span>FPS</span>
-          <strong id="fpsReadout">--</strong>
-        </div>
         <div class="telemetry-row">
           <span>Draw Calls</span>
           <strong id="callsReadout">--</strong>
@@ -90,24 +134,69 @@
           <span>Triangles</span>
           <strong id="trisReadout">--</strong>
         </div>
-        <div class="telemetry-row">
-          <span>Grounding</span>
-          <strong id="groundReadout">--</strong>
-        </div>
-        <div class="telemetry-row">
-          <span>Active Clip</span>
-          <strong id="animReadout">idle</strong>
-        </div>
+      </section>
+
+      <section class="drawer-links">
+        <a class="nav-link" href="./looktest.html">Look Test</a>
+        <a class="nav-link" href="./api-test.html">API Console</a>
       </section>
     </div>
   </aside>
 
+  <!-- Non-blocking Toast Banner -->
+  <div id="toastBanner" class="toast-banner" role="status" aria-live="polite"></div>
+
+  <!-- Victory Overlay -->
+  <div id="victoryOverlay" class="victory-overlay is-hidden" role="dialog" aria-modal="true" aria-labelledby="victoryTitle">
+    <div class="victory-card">
+      <div class="victory-eyebrow">Quest Complete</div>
+      <h2 id="victoryTitle" class="victory-title">Maze Cleared</h2>
+
+      <div id="victoryStars" class="victory-stars" aria-label="Star Rating"></div>
+
+      <div class="victory-stats">
+        <div class="vstat-row">
+          <span>Steps Taken</span>
+          <strong id="victorySteps">--</strong>
+        </div>
+        <div class="vstat-row">
+          <span>Optimal Steps</span>
+          <strong id="victoryOptimal">--</strong>
+        </div>
+        <div class="vstat-row">
+          <span>Final Score</span>
+          <strong id="victoryScore">--</strong>
+        </div>
+        <div class="vstat-row">
+          <span>Time Elapsed</span>
+          <strong id="victoryTime">--</strong>
+        </div>
+        <div class="vstat-row">
+          <span>Hints Used</span>
+          <strong id="victoryHints">--</strong>
+        </div>
+      </div>
+
+      <div class="victory-actions">
+        <button id="playNewMazeBtn" type="button" class="hud-btn hud-btn-primary">Play New Maze</button>
+        <button id="replayMazeBtn" type="button" class="hud-btn">Replay Maze</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Controls Hint Strip -->
   <footer class="controls-hint">
-    <span>WASD / Arrows: Move Hero</span>
+    <span>WASD / Arrows: Move</span>
     <span class="sep">|</span>
-    <span>Inspect Mode: Drag to Orbit, Scroll to Zoom</span>
+    <span>H: Hint</span>
+    <span class="sep">|</span>
+    <span>C: Camera</span>
+    <span class="sep">|</span>
+    <span>R: Restart</span>
+    <span class="sep">|</span>
+    <span>Space / Click: Skip Flyover</span>
   </footer>
 
-  <script type="module" src="./js/looktest.js"></script>
+  <script type="module" src="./js/game.js"></script>
 </body>
 </html>
