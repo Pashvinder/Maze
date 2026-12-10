@@ -708,30 +708,30 @@ button:disabled {
 
 /* Screen 2: Maze Setup & Editor */
 .setup-card {
-  max-width: 980px;
-  max-height: calc(100vh - 48px);
+  max-width: 960px;
+  max-height: calc(100vh - 36px);
 }
 
 .setup-columns {
   display: grid;
-  grid-template-columns: 350px 1fr;
+  grid-template-columns: 340px 1fr;
   min-height: 0;
   overflow-y: auto;
 }
 
 .setup-left {
-  padding: 18px 20px;
+  padding: 14px 18px;
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 11px;
 }
 
 .setup-right {
-  padding: 18px 20px;
+  padding: 14px 18px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -794,11 +794,11 @@ button:disabled {
 
 .editor-grid-frame {
   flex: 1;
-  min-height: 240px;
+  min-height: 200px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px;
+  padding: 10px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -808,8 +808,8 @@ button:disabled {
   display: grid;
   gap: 2px;
   width: 100%;
-  max-width: 380px;
-  max-height: 360px;
+  max-width: 340px;
+  max-height: 320px;
 }
 
 .editor-cell {
@@ -1404,7 +1404,7 @@ button:disabled {
 /* Non-blocking Toast Banner */
 .toast-banner {
   position: fixed;
-  top: 66px;
+  top: 14px;
   left: 50%;
   transform: translateX(-50%) translateY(-6px);
   padding: 8px 16px;
@@ -1419,6 +1419,10 @@ button:disabled {
   pointer-events: none;
   transition: opacity 0.18s ease, transform 0.18s ease;
   z-index: 70;
+}
+
+body.is-game-screen .toast-banner {
+  top: 66px;
 }
 
 .toast-banner.is-visible {

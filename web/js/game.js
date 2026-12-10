@@ -627,12 +627,14 @@ async function boot() {
   screenManager.register('game', {
     element: screenGameEl,
     onEnter() {
+      document.body.classList.add('is-game-screen');
       stageController.setMode('maze');
       const isPlay = appState.state.mode.type === 'play';
       playerController.setInputEnabled(isPlay && !isPaused);
       updateHudTelemetry();
     },
     onLeave() {
+      document.body.classList.remove('is-game-screen');
       if (victoryDelayTimer) {
         clearTimeout(victoryDelayTimer);
         victoryDelayTimer = null;

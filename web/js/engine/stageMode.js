@@ -137,15 +137,15 @@ export async function createStageController({
   turntableGroup.name = 'hero-turntable-group';
   showcaseGroup.add(turntableGroup);
 
-  const daisGeo = new THREE.CylinderGeometry(1.32, 1.46, 0.26, 8);
-  const daisMesh = new THREE.Mesh(daisGeo, biomeManager.getMaterials('dungeon').wallMat);
-  daisMesh.position.y = 0.35;
+  const daisGeo = new THREE.CylinderGeometry(1.32, 1.46, 0.24, 8);
+  const daisMesh = new THREE.Mesh(daisGeo, biomeManager.getMaterials('dungeon').trimMat);
+  daisMesh.position.y = 0.34;
   daisMesh.castShadow = true;
   daisMesh.receiveShadow = true;
   turntableGroup.add(daisMesh);
   disposableGeos.push(daisGeo);
 
-  const daisCapGeo = new THREE.CylinderGeometry(1.18, 1.24, 0.04, 8);
+  const daisCapGeo = new THREE.CylinderGeometry(1.22, 1.26, 0.04, 8);
   const daisCapMesh = new THREE.Mesh(daisCapGeo, biomeManager.getMaterials('dungeon').floorMat);
   daisCapMesh.position.y = 0.46;
   daisCapMesh.receiveShadow = true;
@@ -462,7 +462,7 @@ export async function createStageController({
 
     floorMesh.material = materials.floorMat;
     daisCapMesh.material = materials.floorMat;
-    daisMesh.material = materials.wallMat;
+    daisMesh.material = materials.trimMat;
     basePlinth.material = materials.trimMat;
 
     for (const m of pillarWallMeshes) m.material = materials.wallMat;
