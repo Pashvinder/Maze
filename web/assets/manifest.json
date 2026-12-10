@@ -1,0 +1,213 @@
+{
+  "version": "1.0",
+  "characters": {
+    "knight": {
+      "id": "knight",
+      "label": "Knight",
+      "model": "/assets/models/hero-knight.glb",
+      "defaultColor": "#d3252a",
+      "height": 2.3,
+      "animations": {
+        "idle": "Idle",
+        "walk": "Walking_A",
+        "run": "Running_A",
+        "victory": "Cheer",
+        "jump": "Jump_Full_Short",
+        "wave": "Interact",
+        "cast": "Spellcast_Raise"
+      },
+      "availableClips": [
+        "Idle",
+        "Unarmed_Idle",
+        "Walking_A",
+        "Walking_B",
+        "Walking_C",
+        "Running_A",
+        "Running_B",
+        "Cheer",
+        "Jump_Full_Short",
+        "Jump_Full_Long",
+        "Interact",
+        "Spellcast_Raise"
+      ],
+      "accessories": {
+        "show": ["1H_Sword", "Round_Shield"],
+        "hide": [
+          "1H_Sword_Offhand",
+          "2H_Sword",
+          "Badge_Shield",
+          "Rectangle_Shield",
+          "Spike_Shield"
+        ]
+      },
+      "tint": {
+        "atlasGrid": { "cols": 8, "rows": 4 },
+        "outfitMeshes": ["Knight_Body", "Knight_Cape"],
+        "cells": [
+          { "row": 1, "col": 0, "shade": 1.0 }
+        ]
+      }
+    },
+    "ranger": {
+      "id": "ranger",
+      "label": "Ranger",
+      "model": "/assets/models/hero-ranger.glb",
+      "defaultColor": "#008353",
+      "height": 2.25,
+      "animations": {
+        "idle": "Idle",
+        "walk": "Walking_A",
+        "run": "Running_A",
+        "victory": "Cheer",
+        "jump": "Jump_Full_Short",
+        "wave": "Interact",
+        "cast": "Spellcast_Raise"
+      },
+      "availableClips": [
+        "Idle",
+        "Unarmed_Idle",
+        "Walking_A",
+        "Walking_B",
+        "Walking_C",
+        "Running_A",
+        "Running_B",
+        "Cheer",
+        "Jump_Full_Short",
+        "Jump_Full_Long",
+        "Interact",
+        "Spellcast_Raise"
+      ],
+      "accessories": {
+        "show": ["1H_Crossbow"],
+        "hide": ["Knife_Offhand", "2H_Crossbow", "Knife", "Throwable"]
+      },
+      "tint": {
+        "atlasGrid": { "cols": 8, "rows": 4 },
+        "outfitMeshes": [
+          "Rogue_Body",
+          "Rogue_Cape",
+          "Rogue_ArmLeft",
+          "Rogue_ArmRight",
+          "Rogue_Head_Hooded"
+        ],
+        "cells": [
+          { "row": 1, "col": 1, "shade": 1.0 },
+          { "row": 1, "col": 0, "shade": 0.72 }
+        ]
+      }
+    },
+    "mage": {
+      "id": "mage",
+      "label": "Mage",
+      "model": "/assets/models/hero-mage.glb",
+      "defaultColor": "#484471",
+      "height": 2.2,
+      "animations": {
+        "idle": "Idle",
+        "walk": "Walking_A",
+        "run": "Running_A",
+        "victory": "Cheer",
+        "jump": "Jump_Full_Short",
+        "wave": "Interact",
+        "cast": "Spellcast_Raise"
+      },
+      "availableClips": [
+        "Idle",
+        "Unarmed_Idle",
+        "Walking_A",
+        "Walking_B",
+        "Walking_C",
+        "Running_A",
+        "Running_B",
+        "Cheer",
+        "Jump_Full_Short",
+        "Jump_Full_Long",
+        "Interact",
+        "Spellcast_Raise"
+      ],
+      "accessories": {
+        "show": ["2H_Staff", "Spellbook"],
+        "hide": ["1H_Wand", "Spellbook_open"]
+      },
+      "tint": {
+        "atlasGrid": { "cols": 8, "rows": 4 },
+        "outfitMeshes": [
+          "Mage_Body",
+          "Mage_Cape",
+          "Mage_Hat",
+          "Mage_ArmLeft",
+          "Mage_ArmRight"
+        ],
+        "cells": [
+          { "row": 1, "col": 0, "shade": 1.0 },
+          { "row": 1, "col": 1, "shade": 1.0 },
+          { "row": 1, "col": 2, "shade": 1.15 },
+          { "row": 1, "col": 7, "shade": 0.62 }
+        ]
+      }
+    }
+  },
+  "biomes": {
+    "dungeon": {
+      "id": "dungeon",
+      "label": "Ancient Dungeon",
+      "textures": {
+        "wall": {
+          "color": "/assets/textures/dungeon/wall_color.jpg",
+          "normal": "/assets/textures/dungeon/wall_normal.jpg",
+          "roughness": "/assets/textures/dungeon/wall_roughness.jpg"
+        },
+        "floor": {
+          "color": "/assets/textures/dungeon/floor_color.jpg",
+          "normal": "/assets/textures/dungeon/floor_normal.jpg",
+          "roughness": "/assets/textures/dungeon/floor_roughness.jpg"
+        }
+      }
+    },
+    "jungle": {
+      "id": "jungle",
+      "label": "Overgrown Jungle",
+      "textures": {
+        "wall": {
+          "color": "/assets/textures/jungle/wall_color.jpg",
+          "normal": "/assets/textures/jungle/wall_normal.jpg",
+          "roughness": "/assets/textures/jungle/wall_roughness.jpg"
+        },
+        "floor": {
+          "color": "/assets/textures/jungle/floor_color.jpg",
+          "normal": "/assets/textures/jungle/floor_normal.jpg",
+          "roughness": "/assets/textures/jungle/floor_roughness.jpg"
+        }
+      }
+    },
+    "ice": {
+      "id": "ice",
+      "label": "Glacier Cavern",
+      "textures": {
+        "wall": {
+          "color": "/assets/textures/ice/wall_color.jpg",
+          "normal": "/assets/textures/ice/wall_normal.jpg",
+          "roughness": "/assets/textures/ice/wall_roughness.jpg"
+        },
+        "floor": {
+          "color": "/assets/textures/ice/floor_color.jpg",
+          "normal": "/assets/textures/ice/floor_normal.jpg",
+          "roughness": "/assets/textures/ice/floor_roughness.jpg"
+        }
+      }
+    }
+  },
+  "props": {
+    "torch": {
+      "model": "/assets/models/prop-torch.glb",
+      "node": "torch_mounted",
+      "flameTipLocal": [0, 0.68, 0.5]
+    },
+    "portalArch": {
+      "model": "/assets/models/prop-portal-arch.glb",
+      "archNode": "wall_doorway",
+      "hideNodes": ["wall_doorway_door"],
+      "openingSize": [1.8, 2.75]
+    }
+  }
+}
