@@ -17,6 +17,8 @@ import { createMenuScreen } from './ui/menuScreen.js';
 import { createHeroScreen } from './ui/heroScreen.js';
 import { createSetupScreen } from './ui/setupScreen.js';
 import { createModeScreen } from './ui/modeScreen.js';
+import { createResultScreen } from './ui/resultScreen.js';
+import { createStatsScreen } from './ui/statsScreen.js';
 
 const WORLD_LABELS = {
   dungeon: 'Dungeon',
@@ -568,6 +570,23 @@ async function boot() {
     onLaunch: launchCurrentMode
   });
 
+  const resultScreen = createResultScreen({
+    container: screenResultEl,
+    appState,
+    screenManager,
+    onReplaySameMaze: () => {
+      appState.setMode({ type: 'play' });
+      return launchPlaySession({ regenerate: false, playFlyover: false });
+    }
+  });
+
+  const statsScreen = createStatsScreen({
+    container: screenStatsEl,
+    screenManager,
+    api,
+    showToast
+  });
+
   // Register screens with router
   screenManager.register('menu', {
     element: screenMenuEl,
@@ -628,16 +647,18 @@ async function boot() {
     element: screenResultEl,
     onEnter() {
       playerController.setInputEnabled(false);
+      resultScreen.onEnter();
     }
   });
 
   screenManager.register('stats', {
     element: screenStatsEl,
-    onEnter() {
+    async onEnter(prevId) {
       playerController.setInputEnabled(false);
       if (stageController.getMode() !== 'maze') {
         stageController.setMode('showcase', { behavior: 'orbit' });
       }
+      await statsScreen.onEnter(prevId);
     }
   });
 
