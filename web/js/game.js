@@ -12,6 +12,7 @@ import { createMazeRenderer, CELL_SIZE } from './engine/mazeRenderer.js';
 import { createPathVisualizer } from './engine/pathVisualizer.js';
 import { createPlaybackController } from './engine/playbackController.js';
 import { createPlayerController } from './engine/playerController.js';
+import { createRaceController } from './engine/raceController.js';
 import { createStageController } from './engine/stageMode.js';
 import { createMinimap } from './ui/minimap.js';
 import { createScreenManager } from './ui/screenManager.js';
@@ -67,6 +68,22 @@ async function boot() {
   const solveRestartBtn = document.getElementById('solveRestartBtn');
   const solveSkipBtn = document.getElementById('solveSkipBtn');
   const solveBackBtn = document.getElementById('solveBackBtn');
+
+  const raceTelemetryBar = document.getElementById('raceTelemetryBar');
+  const raceBfsStatus = document.getElementById('raceBfsStatus');
+  const raceBfsVisited = document.getElementById('raceBfsVisited');
+  const raceBfsPath = document.getElementById('raceBfsPath');
+  const raceDfsStatus = document.getElementById('raceDfsStatus');
+  const raceDfsVisited = document.getElementById('raceDfsVisited');
+  const raceDfsPath = document.getElementById('raceDfsPath');
+
+  const raceHudPanel = document.getElementById('raceHudPanel');
+  const raceRoutesBadge = document.getElementById('raceRoutesBadge');
+  const racePlayPauseBtn = document.getElementById('racePlayPauseBtn');
+  const raceSpeedBtns = Array.from(document.querySelectorAll('[data-race-speed]'));
+  const raceRestartBtn = document.getElementById('raceRestartBtn');
+  const raceSkipBtn = document.getElementById('raceSkipBtn');
+  const raceBackBtn = document.getElementById('raceBackBtn');
 
   const pauseOverlay = document.getElementById('pauseOverlay');
   const pauseResumeBtn = document.getElementById('pauseResumeBtn');
@@ -381,6 +398,64 @@ async function boot() {
     }
   });
 
+  function syncRaceHud(snapshot) {
+    if (!snapshot) return;
+
+    const bfs = snapshot.bfs || {};
+    const dfs = snapshot.dfs || {};
+
+    raceBfsStatus.textContent = bfs.status || 'Exploring';
+    raceBfsStatus.className = `badge-pill ${bfs.status === 'Finished' ? 'is-complete' : 'is-bfs'}`;
+    raceBfsVisited.textContent = `${bfs.visitedCount ?? 0} / ${bfs.totalVisited ?? 0}`;
+    raceBfsPath.textContent = `${bfs.currentStep ?? 0} / ${bfs.totalSteps ?? 0} steps`;
+
+    raceDfsStatus.textContent = dfs.status || 'Exploring';
+    raceDfsStatus.className = `badge-pill ${dfs.status === 'Finished' ? 'is-complete' : 'is-dfs'}`;
+    raceDfsVisited.textContent = `${dfs.visitedCount ?? 0} / ${dfs.totalVisited ?? 0}`;
+    raceDfsPath.textContent = `${dfs.currentStep ?? 0} / ${dfs.totalSteps ?? 0} steps`;
+
+    raceRoutesBadge.textContent = `Routes: ${snapshot.shortestPathCount ?? 0}`;
+    racePlayPauseBtn.textContent = snapshot.paused ? 'Play' : 'Pause';
+    raceSpeedBtns.forEach((btn) => {
+      btn.classList.toggle('is-active', Number(btn.dataset.raceSpeed) === snapshot.speed);
+    });
+
+    stepsReadout.textContent = `B:${bfs.totalSteps ?? 0} D:${dfs.totalSteps ?? 0}`;
+    minimapCoords.textContent = `BFS ${bfs.visitedCount ?? 0} • DFS ${dfs.visitedCount ?? 0}`;
+  }
+
+  const raceController = createRaceController({
+    api,
+    mazeRenderer,
+    pathVisualizer,
+    playerController,
+    characterManager,
+    minimap,
+    callbacks: {
+      onStateChange: syncRaceHud,
+      onComplete(snapshot) {
+        syncRaceHud(snapshot);
+        if (victoryDelayTimer) clearTimeout(victoryDelayTimer);
+        victoryDelayTimer = setTimeout(() => {
+          victoryDelayTimer = null;
+          if (screenManager.getCurrentScreen() === 'game' && activeGameView === 'race') {
+            screenManager.goTo('result');
+          }
+        }, 1200);
+      },
+      onSkipToResult(snapshot) {
+        syncRaceHud(snapshot);
+        if (victoryDelayTimer) {
+          clearTimeout(victoryDelayTimer);
+          victoryDelayTimer = null;
+        }
+        if (screenManager.getCurrentScreen() === 'game') {
+          screenManager.goTo('result');
+        }
+      }
+    }
+  });
+
   const screenManager = createScreenManager({
     loadingOverlay,
     loadingLabel
@@ -455,6 +530,8 @@ async function boot() {
 
   function hideAllModeHuds() {
     solveHudPanel.classList.add('is-hidden');
+    raceTelemetryBar.classList.add('is-hidden');
+    raceHudPanel.classList.add('is-hidden');
   }
 
   async function launchPlaySession({ regenerate = false, playFlyover = true } = {}) {
@@ -465,6 +542,7 @@ async function boot() {
       victoryDelayTimer = null;
     }
     playbackController.stop();
+    raceController.stop();
     activeGameView = 'play';
     activeHint = null;
     mazeRenderer.clearHint();
@@ -532,6 +610,7 @@ async function boot() {
       victoryDelayTimer = null;
     }
     playbackController.stop();
+    raceController.stop();
     activeGameView = 'solve';
     activeHint = null;
     mazeRenderer.clearHint();
@@ -575,6 +654,56 @@ async function boot() {
     }
   }
 
+  async function launchRace() {
+    if (isTransitioning) return;
+    isTransitioning = true;
+    if (victoryDelayTimer) {
+      clearTimeout(victoryDelayTimer);
+      victoryDelayTimer = null;
+    }
+    playbackController.stop();
+    raceController.stop();
+    activeGameView = 'race';
+    activeHint = null;
+    mazeRenderer.clearHint();
+    setPaused(false);
+    hideAllModeHuds();
+    hintBtn.classList.add('is-hidden');
+    gameControlsHint.classList.add('is-hidden');
+    minimapCard.classList.remove('is-hidden');
+
+    const { hero, world } = appState.state;
+    screenManager.showLoading('Starting BFS vs DFS Race...');
+
+    try {
+      const maze = appState.state.currentMaze || await api.getMaze();
+      appState.setCurrentMaze(maze);
+
+      currentSession = null;
+      timerReadout.textContent = '--:--';
+
+      mazeRenderer.buildMaze(maze, { fogOfWar: false });
+      mazeRenderer.applyBiome(world);
+
+      await screenManager.goTo('game', { force: true });
+      stageController.setMode('maze');
+
+      const snapshot = await raceController.startRace({ maze, heroId: hero.modelId });
+      if (snapshot) {
+        appState.setLastResult({ type: 'race', data: snapshot.raceData });
+        syncRaceHud(snapshot);
+        raceTelemetryBar.classList.remove('is-hidden');
+        raceHudPanel.classList.remove('is-hidden');
+        updateHudTelemetry();
+      }
+    } catch (err) {
+      showToast(`Race error: ${err.message}`, 3200);
+    } finally {
+      screenManager.hideLoading();
+      isTransitioning = false;
+    }
+  }
+
   function launchCurrentMode() {
     const modeType = appState.state.mode.type;
     if (modeType === 'play') {
@@ -583,8 +712,7 @@ async function boot() {
     if (modeType === 'solve') {
       return launchAutoSolve();
     }
-    showToast('BFS vs DFS Race activates in the next task.', 2200);
-    return Promise.resolve();
+    return launchRace();
   }
 
   async function triggerHint() {
@@ -672,7 +800,7 @@ async function boot() {
     },
     onRunRace: () => {
       appState.setMode({ type: 'race' });
-      return launchCurrentMode();
+      return launchRace();
     }
   });
 
@@ -736,6 +864,7 @@ async function boot() {
         victoryDelayTimer = null;
       }
       playbackController.stop();
+      raceController.stop();
       pathVisualizer.clearAll();
       hideAllModeHuds();
       setPaused(false);
@@ -802,6 +931,29 @@ async function boot() {
     screenManager.goTo('mode');
   });
 
+  // Race HUD Controls
+  racePlayPauseBtn.addEventListener('click', () => {
+    raceController.togglePaused();
+  });
+  raceSpeedBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      raceController.setSpeed(Number(btn.dataset.raceSpeed));
+    });
+  });
+  raceRestartBtn.addEventListener('click', () => {
+    if (victoryDelayTimer) {
+      clearTimeout(victoryDelayTimer);
+      victoryDelayTimer = null;
+    }
+    raceController.restart();
+  });
+  raceSkipBtn.addEventListener('click', () => {
+    raceController.skipToResult();
+  });
+  raceBackBtn.addEventListener('click', () => {
+    screenManager.goTo('mode');
+  });
+
   pauseResumeBtn.addEventListener('click', () => setPaused(false));
   pauseRestartBtn.addEventListener('click', () => launchPlaySession({ regenerate: false, playFlyover: false }));
   pauseGraphicsBtn.addEventListener('click', () => {
@@ -837,9 +989,13 @@ async function boot() {
     } else if (!isPaused && k === 'c') {
       e.preventDefault();
       playerController.toggleCameraMode();
-    } else if (!isPaused && k === ' ' && activeGameView === 'solve') {
+    } else if (!isPaused && k === ' ' && (activeGameView === 'solve' || activeGameView === 'race')) {
       e.preventDefault();
-      playbackController.togglePaused();
+      if (activeGameView === 'solve') {
+        playbackController.togglePaused();
+      } else {
+        raceController.togglePaused();
+      }
     }
   });
 
@@ -908,6 +1064,7 @@ async function boot() {
         animState: activeHero ? activeHero.getState() : null,
         activeGameView,
         playback: playbackController.getSnapshot(),
+        race: raceController.getSnapshot(),
         pathVis: pathVisualizer.getStats(),
         fps: Number(fpsSmoothed.toFixed(1)),
         drawCalls: lastDrawCalls,
@@ -935,6 +1092,8 @@ async function boot() {
         stageController.update(dt, elapsed);
         if (activeGameView === 'solve' || activeGameView === 'replay') {
           playbackController.update(dt, elapsed);
+        } else if (activeGameView === 'race') {
+          raceController.update(dt, elapsed);
         }
       } else {
         // Keep ambient maze atmosphere subtle without advancing player movement/timer

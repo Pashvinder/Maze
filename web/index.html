@@ -126,6 +126,59 @@
       </div>
     </aside>
 
+    <!-- Live BFS vs DFS Race Split Telemetry Bar -->
+    <div id="raceTelemetryBar" class="race-telemetry-bar is-hidden" aria-label="BFS vs DFS Race Telemetry">
+      <div class="race-algo-panel is-bfs">
+        <div class="race-panel-head">
+          <span class="race-algo-label"><i class="race-dot dot-bfs"></i>BFS Runner</span>
+          <span id="raceBfsStatus" class="badge-pill is-bfs">Exploring</span>
+        </div>
+        <div class="race-panel-metrics">
+          <span>Visited: <strong id="raceBfsVisited" class="mono-value">0 / 0</strong></span>
+          <span>Path: <strong id="raceBfsPath" class="mono-value">0 / 0 steps</strong></span>
+        </div>
+      </div>
+
+      <div class="race-algo-panel is-dfs">
+        <div class="race-panel-head">
+          <span class="race-algo-label"><i class="race-dot dot-dfs"></i>DFS Runner</span>
+          <span id="raceDfsStatus" class="badge-pill is-dfs">Exploring</span>
+        </div>
+        <div class="race-panel-metrics">
+          <span>Visited: <strong id="raceDfsVisited" class="mono-value">0 / 0</strong></span>
+          <span>Path: <strong id="raceDfsPath" class="mono-value">0 / 0 steps</strong></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Race Controls Dock -->
+    <aside id="raceHudPanel" class="mode-hud-panel is-hidden" aria-label="Race Controls">
+      <div class="mode-hud-header">
+        <div>
+          <div class="eyebrow">Algorithm Race</div>
+          <h3 class="mode-hud-title">BFS vs DFS</h3>
+        </div>
+        <span id="raceRoutesBadge" class="badge-pill">Routes: --</span>
+      </div>
+
+      <div class="mode-hud-controls">
+        <div class="mode-hud-row">
+          <button id="racePlayPauseBtn" type="button" class="btn btn-primary btn-sm">Pause</button>
+          <div class="speed-group" role="group" aria-label="Race Speed">
+            <button type="button" class="seg-btn btn-sm" data-race-speed="0.5">0.5x</button>
+            <button type="button" class="seg-btn btn-sm is-active" data-race-speed="1">1x</button>
+            <button type="button" class="seg-btn btn-sm" data-race-speed="2">2x</button>
+            <button type="button" class="seg-btn btn-sm" data-race-speed="4">4x</button>
+          </div>
+        </div>
+        <div class="mode-hud-btn-grid">
+          <button id="raceRestartBtn" type="button" class="btn btn-sm">Restart Race</button>
+          <button id="raceSkipBtn" type="button" class="btn btn-sm">Skip to Result</button>
+          <button id="raceBackBtn" type="button" class="btn btn-sm mode-hud-span2">Back to Mode Select</button>
+        </div>
+      </div>
+    </aside>
+
     <!-- Pause Menu Overlay -->
     <div id="pauseOverlay" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
       <div class="modal-card">

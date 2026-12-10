@@ -202,10 +202,105 @@ export function createResultScreen({
     container.querySelector('#solveResultSetupBtn').addEventListener('click', () => screenManager.goTo('setup'));
   }
 
+  function renderRaceResult(payload) {
+    const { hero, world, mazeConfig } = appState.state;
+    const bfs = payload.data?.bfs || {};
+    const dfs = payload.data?.dfs || {};
+    const routes = payload.data?.shortestPathCount ?? 0;
+
+    const bfsFound = Boolean(bfs.pathFound);
+    const dfsFound = Boolean(dfs.pathFound);
+    const bfsLen = Number(bfs.pathLength ?? 0);
+    const dfsLen = Number(dfs.pathLength ?? 0);
+    const dfsOptimal = dfsFound && bfsFound && dfsLen === bfsLen;
+    const dfsExtra = dfsFound && bfsFound ? Math.max(0, dfsLen - bfsLen) : 0;
+
+    const heroLabel = HERO_LABELS[hero.modelId] || 'Knight';
+    const worldLabel = WORLD_LABELS[world] || 'Dungeon';
+    const diffLabel = DIFF_LABELS[mazeConfig.difficulty] || 'Medium';
+    const dailyTag = mazeConfig.isDaily ? ' • Daily' : '';
+
+    container.innerHTML = `
+      <div class="screen-center-wrap">
+        <div class="editorial-card result-card result-card-wide">
+          <div class="result-header">
+            <div class="eyebrow">Algorithm Comparison</div>
+            <h2 class="editorial-title result-title">BFS vs DFS Race</h2>
+            <div class="result-meta-tag">${escapeHtml(hero.name || 'Explorer')} • ${heroLabel} • ${worldLabel} • ${mazeConfig.rows}x${mazeConfig.cols} ${diffLabel}${dailyTag}</div>
+          </div>
+
+          <table class="race-compare-table">
+            <thead>
+              <tr>
+                <th>Metric</th>
+                <th class="race-col-bfs">BFS (Breadth-First)</th>
+                <th class="race-col-dfs">DFS (Depth-First)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Path Found</td>
+                <td class="mono-value">${bfsFound ? 'Yes' : 'No'}</td>
+                <td class="mono-value">${dfsFound ? 'Yes' : 'No'}</td>
+              </tr>
+              <tr>
+                <td>Path Length</td>
+                <td class="mono-value">${bfsLen} steps</td>
+                <td class="mono-value">${dfsLen} steps</td>
+              </tr>
+              <tr>
+                <td>Cells Visited</td>
+                <td class="mono-value">${bfs.visitedCount ?? 0}</td>
+                <td class="mono-value">${dfs.visitedCount ?? 0}</td>
+              </tr>
+              <tr>
+                <td>Optimal Shortest Path?</td>
+                <td class="mono-value">${bfsFound ? 'Yes (Guaranteed)' : 'No'}</td>
+                <td class="mono-value">${dfsOptimal ? 'Yes' : (dfsFound ? `No (+${dfsExtra} extra)` : 'No')}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="result-metrics">
+            <div class="result-metric-row">
+              <span>Shortest Routes Count</span>
+              <strong>${routes}</strong>
+            </div>
+          </div>
+
+          <p class="result-takeaway">
+            BFS always guarantees the shortest path; DFS explores deeply and finds any valid path.
+          </p>
+
+          <div class="result-actions">
+            <button id="raceResultAgainBtn" type="button" class="btn btn-primary">Race Again</button>
+            <button id="raceResultPlayBtn" type="button" class="btn">Play This Maze Yourself</button>
+            <button id="raceResultSetupBtn" type="button" class="btn">New Maze Setup</button>
+            <button id="raceResultMenuBtn" type="button" class="btn">Main Menu</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    container.querySelector('#raceResultAgainBtn').addEventListener('click', () => {
+      if (onRunRace) onRunRace();
+    });
+    container.querySelector('#raceResultPlayBtn').addEventListener('click', () => {
+      if (onPlaySameMaze) onPlaySameMaze();
+      else onReplaySameMaze();
+    });
+    container.querySelector('#raceResultSetupBtn').addEventListener('click', () => screenManager.goTo('setup'));
+    container.querySelector('#raceResultMenuBtn').addEventListener('click', () => screenManager.goTo('menu'));
+  }
+
   function sync() {
     const last = appState.state.lastResult;
     if (last && last.type === 'solve') {
       renderSolveResult(last);
+      return;
+    }
+    if (last && last.type === 'race') {
+      renderRaceResult(last);
       return;
     }
     const session = last && last.completed ? last : null;
