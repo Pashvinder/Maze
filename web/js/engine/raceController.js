@@ -65,6 +65,7 @@ export function createRaceController({
 
   let waveAccum = 0;
   let waveRate = 18;
+  let lastTickAlgo = 'DFS';
 
   // Per-cell bitmask: 1 = bfs, 2 = dfs, 3 = both
   let visitedMask = new Uint8Array(0);
@@ -488,6 +489,8 @@ export function createRaceController({
     const anyExploring = bfsRunner.status === 'Exploring' || dfsRunner.status === 'Exploring';
     if (anyExploring) {
       waveAccum += dt * speed * waveRate;
+      let bfsAdvanced = false;
+      let dfsAdvanced = false;
       while (waveAccum >= 1 && (bfsRunner.status === 'Exploring' || dfsRunner.status === 'Exploring')) {
         waveAccum -= 1;
 
@@ -495,6 +498,7 @@ export function createRaceController({
           if (bfsRunner.visitedIdx < bfsRunner.visitedOrder.length) {
             const cell = bfsRunner.visitedOrder[bfsRunner.visitedIdx++];
             markVisitedCell(cell.row, cell.col, 1);
+            bfsAdvanced = true;
             stateChanged = true;
           }
           if (bfsRunner.visitedIdx >= bfsRunner.visitedOrder.length) {
@@ -507,6 +511,7 @@ export function createRaceController({
           if (dfsRunner.visitedIdx < dfsRunner.visitedOrder.length) {
             const cell = dfsRunner.visitedOrder[dfsRunner.visitedIdx++];
             markVisitedCell(cell.row, cell.col, 2);
+            dfsAdvanced = true;
             stateChanged = true;
           }
           if (dfsRunner.visitedIdx >= dfsRunner.visitedOrder.length) {
@@ -514,6 +519,17 @@ export function createRaceController({
             stateChanged = true;
           }
         }
+      }
+
+      if ((bfsAdvanced || dfsAdvanced) && callbacks.onSearchTick) {
+        let tickAlgo = 'BFS';
+        if (bfsAdvanced && dfsAdvanced) {
+          tickAlgo = lastTickAlgo === 'BFS' ? 'DFS' : 'BFS';
+        } else if (dfsAdvanced) {
+          tickAlgo = 'DFS';
+        }
+        lastTickAlgo = tickAlgo;
+        callbacks.onSearchTick(tickAlgo);
       }
     }
 

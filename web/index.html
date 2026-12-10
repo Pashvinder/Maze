@@ -64,7 +64,8 @@
       </div>
 
       <div class="topbar-actions">
-        <button id="hintBtn" type="button" class="hud-btn">Hint (H)</button>
+        <button id="soundHudBtn" type="button" class="hud-btn sound-toggle-btn" data-sound-custom="true" title="Toggle Sound (M)">Sound: On</button>
+        <button id="hintBtn" type="button" class="hud-btn" data-sound-custom="true">Hint (H)</button>
         <button id="cameraBtn" type="button" class="hud-btn">Camera (C): Follow</button>
         <button id="pauseBtn" type="button" class="hud-btn">Pause (Esc)</button>
       </div>
@@ -258,6 +259,7 @@
           <button id="pauseResumeBtn" type="button" class="btn btn-primary">Resume (Esc)</button>
           <button id="pauseRestartBtn" type="button" class="btn">Restart Same Maze</button>
           <button id="pauseGraphicsBtn" type="button" class="btn">Graphics: High</button>
+          <button id="pauseSoundBtn" type="button" class="btn sound-toggle-btn" data-sound-custom="true" title="Toggle Sound (M)">Sound: On</button>
           <button id="pauseModeBtn" type="button" class="btn">Change Mode</button>
           <button id="pauseMenuBtn" type="button" class="btn">Exit to Main Menu</button>
         </div>
@@ -271,6 +273,8 @@
       <span>H: Hint</span>
       <span class="sep">|</span>
       <span>C: Camera</span>
+      <span class="sep">|</span>
+      <span>M: Mute</span>
       <span class="sep">|</span>
       <span>Esc: Pause</span>
       <span class="sep">|</span>

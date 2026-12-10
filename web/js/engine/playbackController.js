@@ -696,8 +696,14 @@ export function createPlaybackController({
       }
 
       if (visitedIndex >= visitedOrder.length) {
+        if (changed && callbacks.onSearchTick) {
+          callbacks.onSearchTick(algo);
+        }
         enterSolveTraversing();
       } else if (changed) {
+        if (callbacks.onSearchTick) {
+          callbacks.onSearchTick(algo);
+        }
         emitStateChange();
       }
       minimap.render(elapsed);

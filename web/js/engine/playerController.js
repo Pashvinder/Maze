@@ -380,6 +380,9 @@ export function createPlayerController({
         callbacks.onWallShifted(nextSession);
       }
     }
+    if (callbacks.onStepMove) {
+      callbacks.onStepMove(nextSession, moveResponse);
+    }
     if (callbacks.onSessionUpdate) {
       callbacks.onSessionUpdate(nextSession, moveResponse);
     }

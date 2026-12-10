@@ -10,13 +10,19 @@ export const VALID_MODES = ['play', 'solve', 'race'];
 
 const STORAGE_KEYS = {
   profile: 'mazequest.heroProfile.v1',
-  graphics: 'mazequest.graphicsPreset.v1'
+  graphics: 'mazequest.graphicsPreset.v1',
+  audio: 'mazequest.audioSettings.v1'
 };
 
 export const DEFAULT_HERO = {
   name: 'Explorer',
   modelId: 'knight',
   outfitColor: '#2f6fed'
+};
+
+export const DEFAULT_AUDIO = {
+  muted: false,
+  volume: 0.6
 };
 
 /**
@@ -89,6 +95,23 @@ function loadSavedGraphicsPreset() {
   return raw === 'low' ? 'low' : 'high';
 }
 
+function loadSavedAudio() {
+  const raw = readStorage(STORAGE_KEYS.audio);
+  if (!raw) {
+    return { ...DEFAULT_AUDIO };
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    const vol = Number(parsed?.volume);
+    return {
+      muted: Boolean(parsed?.muted),
+      volume: Number.isFinite(vol) ? Math.max(0, Math.min(1, vol)) : DEFAULT_AUDIO.volume
+    };
+  } catch {
+    return { ...DEFAULT_AUDIO };
+  }
+}
+
 function saveHero(hero) {
   writeStorage(STORAGE_KEYS.profile, JSON.stringify({
     name: hero.name,
@@ -99,6 +122,13 @@ function saveHero(hero) {
 
 function saveGraphicsPreset(preset) {
   writeStorage(STORAGE_KEYS.graphics, preset === 'low' ? 'low' : 'high');
+}
+
+function saveAudio(audio) {
+  writeStorage(STORAGE_KEYS.audio, JSON.stringify({
+    muted: Boolean(audio.muted),
+    volume: Number.isFinite(audio.volume) ? Math.max(0, Math.min(1, audio.volume)) : DEFAULT_AUDIO.volume
+  }));
 }
 
 export function createAppState() {
@@ -122,6 +152,7 @@ export function createAppState() {
       livingMaze: false
     },
     graphicsPreset: loadSavedGraphicsPreset(),
+    audio: loadSavedAudio(),
     lastResult: null
   };
 
@@ -233,6 +264,27 @@ export function createAppState() {
     return state.graphicsPreset;
   }
 
+  function setAudio(partial = {}) {
+    const next = { ...state.audio };
+    if (partial.muted !== undefined) {
+      next.muted = Boolean(partial.muted);
+    }
+    if (partial.volume !== undefined) {
+      const vol = Number(partial.volume);
+      if (Number.isFinite(vol)) {
+        next.volume = Math.max(0, Math.min(1, vol));
+      }
+    }
+    state.audio = next;
+    saveAudio(next);
+    notify('audio');
+    return state.audio;
+  }
+
+  function toggleMuted() {
+    return setAudio({ muted: !state.audio.muted });
+  }
+
   function setLastResult(result) {
     state.lastResult = result || null;
     notify('lastResult');
@@ -248,6 +300,8 @@ export function createAppState() {
     setCurrentMaze,
     setMode,
     setGraphicsPreset,
+    setAudio,
+    toggleMuted,
     setLastResult
   };
 }

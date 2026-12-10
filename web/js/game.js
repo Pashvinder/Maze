@@ -14,7 +14,9 @@ import { createPlaybackController } from './engine/playbackController.js';
 import { createPlayerController } from './engine/playerController.js';
 import { createRaceController } from './engine/raceController.js';
 import { createStageController } from './engine/stageMode.js';
+import { createSoundManager } from './engine/soundManager.js';
 import { createMinimap } from './ui/minimap.js';
+import { updateSoundToggleButton } from './ui/soundToggle.js';
 import { createScreenManager } from './ui/screenManager.js';
 import { createMenuScreen } from './ui/menuScreen.js';
 import { createHeroScreen } from './ui/heroScreen.js';
@@ -51,6 +53,7 @@ async function boot() {
   const shiftsReadout = document.getElementById('shiftsReadout');
   const fpsBadge = document.getElementById('fpsBadge');
 
+  const soundHudBtn = document.getElementById('soundHudBtn');
   const hintBtn = document.getElementById('hintBtn');
   const cameraBtn = document.getElementById('cameraBtn');
   const pauseBtn = document.getElementById('pauseBtn');
@@ -108,6 +111,7 @@ async function boot() {
   const pauseResumeBtn = document.getElementById('pauseResumeBtn');
   const pauseRestartBtn = document.getElementById('pauseRestartBtn');
   const pauseGraphicsBtn = document.getElementById('pauseGraphicsBtn');
+  const pauseSoundBtn = document.getElementById('pauseSoundBtn');
   const pauseModeBtn = document.getElementById('pauseModeBtn');
   const pauseMenuBtn = document.getElementById('pauseMenuBtn');
 
@@ -131,6 +135,7 @@ async function boot() {
   const manifest = await manifestRes.json();
 
   const appState = createAppState();
+  const soundManager = createSoundManager({ appState });
 
   // Single persistent WebGLRenderer shared across all screens
   const renderer = new THREE.WebGLRenderer({
@@ -185,6 +190,7 @@ async function boot() {
   let toastTimer = null;
   let activePlayMs = 0;
   let isPaused = false;
+  let isOnGameScreen = false;
   let isTransitioning = false;
   let victoryDelayTimer = null;
   let lastDrawCalls = 0;
@@ -268,6 +274,12 @@ async function boot() {
       onFlyoverSkip() {
         showToast('Flyover skipped', 1400);
       },
+      onStepMove() {
+        soundManager.playStep(appState.state.world);
+      },
+      onBlockedMove() {
+        soundManager.playWallBump();
+      },
       onSessionUpdate(nextSession, moveResult) {
         currentSession = nextSession;
         if (moveResult && moveResult.moved && activeHint) {
@@ -282,9 +294,11 @@ async function boot() {
         });
       },
       onWallShifted(nextSession) {
+        soundManager.playWallShift();
         showToast(`The maze shifted (${nextSession.wallShiftsCount})`, 2400);
       },
       onSessionComplete(completedSession) {
+        soundManager.playVictory();
         currentSession = completedSession;
         timerReadout.textContent = formatTimer(completedSession.elapsedSeconds || 0);
         updateHudTelemetry();
@@ -420,6 +434,9 @@ async function boot() {
     characterManager,
     minimap,
     callbacks: {
+      onSearchTick(algo) {
+        soundManager.playSearchTick(algo);
+      },
       onStateChange(snapshot) {
         if (snapshot.mode === 'solve') {
           syncSolveHud(snapshot);
@@ -429,6 +446,7 @@ async function boot() {
       },
       onComplete(snapshot) {
         if (snapshot.mode === 'solve') {
+          soundManager.playVictory();
           syncSolveHud(snapshot);
           if (victoryDelayTimer) clearTimeout(victoryDelayTimer);
           victoryDelayTimer = setTimeout(() => {
@@ -443,6 +461,7 @@ async function boot() {
       },
       onSkipToResult(snapshot) {
         if (snapshot.mode === 'solve') {
+          soundManager.playVictory();
           syncSolveHud(snapshot);
           if (victoryDelayTimer) {
             clearTimeout(victoryDelayTimer);
@@ -490,8 +509,12 @@ async function boot() {
     characterManager,
     minimap,
     callbacks: {
+      onSearchTick(algo) {
+        soundManager.playSearchTick(algo);
+      },
       onStateChange: syncRaceHud,
       onComplete(snapshot) {
+        soundManager.playVictory();
         syncRaceHud(snapshot);
         if (victoryDelayTimer) clearTimeout(victoryDelayTimer);
         victoryDelayTimer = setTimeout(() => {
@@ -502,6 +525,7 @@ async function boot() {
         }, 1200);
       },
       onSkipToResult(snapshot) {
+        soundManager.playVictory();
         syncRaceHud(snapshot);
         if (victoryDelayTimer) {
           clearTimeout(victoryDelayTimer);
@@ -568,22 +592,49 @@ async function boot() {
     }
   }
 
+  function syncSoundControls() {
+    const muted = Boolean(appState.state.audio?.muted);
+    updateSoundToggleButton(soundHudBtn, muted);
+    updateSoundToggleButton(pauseSoundBtn, muted);
+  }
+
+  function syncBiomeAmbience() {
+    const inActiveGame = isOnGameScreen &&
+      !isPaused &&
+      stageController.getMode() === 'maze';
+    soundManager.setBiomeAmbience(appState.state.world, inActiveGame);
+  }
+
+  function toggleSoundMuted({ showFeedback = false } = {}) {
+    const nextMuted = soundManager.toggleMuted();
+    syncSoundControls();
+    if (!nextMuted) {
+      soundManager.playUiClick();
+    }
+    if (showFeedback) {
+      showToast(nextMuted ? 'Sound: Off' : 'Sound: On', 1300);
+    }
+  }
+
   function selectWorld(worldId) {
     const updated = appState.setWorld(worldId);
     stageController.applyBiome(updated);
     updateHudTelemetry();
+    syncBiomeAmbience();
   }
 
   function setPaused(paused) {
     if (screenManager.getCurrentScreen() !== 'game') {
       isPaused = false;
       pauseOverlay.classList.add('is-hidden');
+      syncBiomeAmbience();
       return;
     }
     isPaused = Boolean(paused);
     pauseOverlay.classList.toggle('is-hidden', !isPaused);
     const playActive = activeGameView === 'play' && !isPaused && (!currentSession || !currentSession.completed);
     playerController.setInputEnabled(playActive);
+    syncBiomeAmbience();
   }
 
   function hideAllModeHuds() {
@@ -912,6 +963,7 @@ async function boot() {
     try {
       const res = await api.requestHint();
       if (res && res.hint) {
+        soundManager.playHint();
         activeHint = res.hint;
         currentSession.hintsUsed = res.hintsUsed;
         mazeRenderer.showHint(res.hint.row, res.hint.col);
@@ -936,6 +988,7 @@ async function boot() {
     api,
     onSelectWorld: selectWorld,
     onToggleGraphics: () => applyGraphicsPreset(appState.state.graphicsPreset === 'high' ? 'low' : 'high'),
+    onToggleSound: () => toggleSoundMuted(),
     showToast
   });
 
@@ -1035,13 +1088,16 @@ async function boot() {
   screenManager.register('game', {
     element: screenGameEl,
     onEnter() {
+      isOnGameScreen = true;
       document.body.classList.add('is-game-screen');
       stageController.setMode('maze');
       const isPlay = activeGameView === 'play';
       playerController.setInputEnabled(isPlay && !isPaused);
       updateHudTelemetry();
+      syncBiomeAmbience();
     },
     onLeave() {
+      isOnGameScreen = false;
       document.body.classList.remove('is-game-screen');
       if (victoryDelayTimer) {
         clearTimeout(victoryDelayTimer);
@@ -1055,6 +1111,7 @@ async function boot() {
       playerController.heroGroup.visible = true;
       playerController.setExternalMode(false);
       playerController.setInputEnabled(false);
+      syncBiomeAmbience();
     }
   });
 
@@ -1077,7 +1134,15 @@ async function boot() {
     }
   });
 
+  // Subtle tactile click for UI buttons
+  document.addEventListener('click', (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+    if (!btn || btn.disabled || btn.dataset.soundCustom === 'true') return;
+    soundManager.playUiClick();
+  });
+
   // Screen 4 HUD & Pause controls
+  soundHudBtn.addEventListener('click', () => toggleSoundMuted());
   hintBtn.addEventListener('click', triggerHint);
   cameraBtn.addEventListener('click', () => {
     if (isPaused) return;
@@ -1182,6 +1247,7 @@ async function boot() {
   pauseGraphicsBtn.addEventListener('click', () => {
     applyGraphicsPreset(appState.state.graphicsPreset === 'high' ? 'low' : 'high');
   });
+  pauseSoundBtn.addEventListener('click', () => toggleSoundMuted());
   pauseModeBtn.addEventListener('click', () => {
     setPaused(false);
     screenManager.goTo('mode');
@@ -1191,14 +1257,23 @@ async function boot() {
     screenManager.goTo('menu');
   });
 
-  // Global in-game hotkeys (H, C, Escape)
+  // Global hotkeys (M across app; Escape, H, C, Space in-game)
   window.addEventListener('keydown', (e) => {
-    const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
-    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-    if (screenManager.getCurrentScreen() !== 'game') return;
+    const target = e.target;
+    const tag = target && target.tagName ? target.tagName.toLowerCase() : '';
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || (target && target.isContentEditable)) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.repeat) return;
 
     const k = e.key.toLowerCase();
+    if (k === 'm') {
+      e.preventDefault();
+      toggleSoundMuted({ showFeedback: true });
+      return;
+    }
+
+    if (screenManager.getCurrentScreen() !== 'game') return;
+
     if (k === 'escape') {
       e.preventDefault();
       if (activeGameView === 'play') {
@@ -1234,6 +1309,12 @@ async function boot() {
   });
 
   // Boot single WebGLRenderer, Showcase Stage, saved Hero, and Main Menu
+  appState.subscribe((_, topic) => {
+    if (topic === 'audio') {
+      syncSoundControls();
+    }
+  });
+  syncSoundControls();
   applyGraphicsPreset(appState.state.graphicsPreset);
   stageController.applyBiome(appState.state.world);
   await selectHero(appState.state.hero.modelId, { flourish: false });
@@ -1262,6 +1343,9 @@ async function boot() {
         heroId: appState.state.hero.modelId,
         outfitColor: appState.state.hero.outfitColor,
         graphicsPreset: appState.state.graphicsPreset,
+        soundMuted: soundManager.isMuted(),
+        soundVolume: soundManager.getVolume(),
+        soundUnlocked: soundManager.isUnlocked(),
         isPaused,
         mazeConfig: { ...appState.state.mazeConfig },
         mode: { ...appState.state.mode },

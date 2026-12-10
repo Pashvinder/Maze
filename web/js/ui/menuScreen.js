@@ -1,4 +1,5 @@
 import { VALID_WORLDS, getLocalDateString } from '../state.js';
+import { updateSoundToggleButton } from './soundToggle.js';
 
 const WORLD_LABELS = {
   dungeon: 'Dungeon',
@@ -16,6 +17,7 @@ export function createMenuScreen({
   api,
   onSelectWorld,
   onToggleGraphics,
+  onToggleSound,
   showToast
 }) {
   container.innerHTML = `
@@ -42,7 +44,10 @@ export function createMenuScreen({
           </div>
 
           <div class="utility-row">
-            <button id="menuGraphicsBtn" type="button" class="btn btn-sm">Graphics: High</button>
+            <div class="utility-toggles">
+              <button id="menuGraphicsBtn" type="button" class="btn btn-sm">Graphics: High</button>
+              <button id="menuSoundBtn" type="button" class="btn btn-sm sound-toggle-btn" data-sound-custom="true" title="Toggle Sound (M)">Sound: On</button>
+            </div>
             <div class="discreet-links">
               <a class="discreet-link" href="./looktest.html">Look Test</a>
               <span class="link-sep">/</span>
@@ -58,15 +63,17 @@ export function createMenuScreen({
   const dailyBtn = container.querySelector('#menuDailyBtn');
   const statsBtn = container.querySelector('#menuStatsBtn');
   const graphicsBtn = container.querySelector('#menuGraphicsBtn');
+  const soundBtn = container.querySelector('#menuSoundBtn');
   const worldBtns = Array.from(container.querySelectorAll('[data-menu-world]'));
 
   function sync() {
-    const { world, graphicsPreset } = appState.state;
+    const { world, graphicsPreset, audio } = appState.state;
     worldBtns.forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.menuWorld === world);
     });
     graphicsBtn.textContent = `Graphics: ${graphicsPreset === 'high' ? 'High' : 'Low'}`;
     graphicsBtn.classList.toggle('is-active', graphicsPreset === 'high');
+    updateSoundToggleButton(soundBtn, Boolean(audio?.muted));
   }
 
   startBtn.addEventListener('click', () => {
@@ -102,6 +109,13 @@ export function createMenuScreen({
 
   graphicsBtn.addEventListener('click', () => {
     onToggleGraphics();
+    sync();
+  });
+
+  soundBtn.addEventListener('click', () => {
+    if (onToggleSound) {
+      onToggleSound();
+    }
     sync();
   });
 
