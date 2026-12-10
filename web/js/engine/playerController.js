@@ -245,6 +245,33 @@ export function createPlayerController({
     }
   }
 
+  function setPreviewOverview(maze) {
+    sessionEpoch++;
+    session = null;
+    resetMovementState();
+    inputEnabled = false;
+    flyoverActive = false;
+    cameraMode = 'overview';
+
+    const start = maze && maze.start ? maze.start : { row: 0, col: 0 };
+    currentCell = { row: start.row, col: start.col };
+    worldPos.copy(mazeRenderer.getCellCenter(currentCell.row, currentCell.col));
+    heroGroup.position.copy(worldPos);
+
+    facingYaw = pickDefaultStartYaw(currentCell.row, currentCell.col);
+    targetQuat.setFromAxisAngle(UP_AXIS, facingYaw);
+    if (activeHero) {
+      activeHero.root.quaternion.copy(targetQuat);
+      activeHero.play('idle', 0.08, true);
+    }
+
+    mazeRenderer.updatePlayerContext(worldPos, currentCell, null, 'overview');
+    snapCameraToCurrentMode();
+    if (callbacks.onCameraModeChange) {
+      callbacks.onCameraModeChange(cameraMode);
+    }
+  }
+
   function applyStepArrival(result) {
     if (!result || !result.session) return;
     const prevSession = session;
@@ -660,6 +687,7 @@ export function createPlayerController({
     heroGroup,
     setHero,
     syncSession,
+    setPreviewOverview,
     startFlyover,
     skipFlyover,
     setCameraMode,

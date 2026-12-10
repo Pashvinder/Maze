@@ -15,6 +15,8 @@ import { createMinimap } from './ui/minimap.js';
 import { createScreenManager } from './ui/screenManager.js';
 import { createMenuScreen } from './ui/menuScreen.js';
 import { createHeroScreen } from './ui/heroScreen.js';
+import { createSetupScreen } from './ui/setupScreen.js';
+import { createModeScreen } from './ui/modeScreen.js';
 
 const WORLD_LABELS = {
   dungeon: 'Dungeon',
@@ -373,6 +375,132 @@ async function boot() {
     }
   }
 
+  function renderSolverPreviewPanel(payload) {
+    if (payload.type === 'solve') {
+      const r = payload.data.result || {};
+      const routes = payload.data.shortestPathCount ?? 0;
+      solverPreviewPanel.innerHTML = `
+        <div class="preview-header">
+          <div>
+            <div class="eyebrow">Phase 6 Preview</div>
+            <h3 class="preview-title">Auto Solve — ${r.algorithmName || payload.algo}</h3>
+          </div>
+          <span class="badge-pill">${r.pathFound ? 'Solved' : 'Unsolvable'}</span>
+        </div>
+        <div class="preview-metrics">
+          <div class="preview-row"><span>Path Length</span><strong>${r.pathLength ?? 0} steps</strong></div>
+          <div class="preview-row"><span>Cells Visited</span><strong>${r.visitedCount ?? 0}</strong></div>
+          <div class="preview-row"><span>Shortest Routes</span><strong>${routes}</strong></div>
+        </div>
+        <p class="preview-note">
+          Live Java solver telemetry computed. Full 3D animated wave and path playback lands in Phase 6.
+        </p>
+        <div class="preview-actions">
+          <button id="previewPlayBtn" type="button" class="btn btn-primary">Play This Maze Yourself</button>
+          <button id="previewBackBtn" type="button" class="btn">Back to Mode Select</button>
+        </div>
+      `;
+    } else {
+      const bfs = payload.data.bfs || {};
+      const dfs = payload.data.dfs || {};
+      const routes = payload.data.shortestPathCount ?? 0;
+      solverPreviewPanel.innerHTML = `
+        <div class="preview-header">
+          <div>
+            <div class="eyebrow">Phase 6 Preview</div>
+            <h3 class="preview-title">BFS vs DFS Race</h3>
+          </div>
+          <span class="badge-pill">Routes: ${routes}</span>
+        </div>
+        <div class="preview-compare-grid">
+          <div class="preview-algo-box">
+            <span class="preview-algo-name">BFS</span>
+            <div class="preview-row"><span>Path</span><strong>${bfs.pathLength ?? 0} steps</strong></div>
+            <div class="preview-row"><span>Visited</span><strong>${bfs.visitedCount ?? 0}</strong></div>
+          </div>
+          <div class="preview-algo-box">
+            <span class="preview-algo-name">DFS</span>
+            <div class="preview-row"><span>Path</span><strong>${dfs.pathLength ?? 0} steps</strong></div>
+            <div class="preview-row"><span>Visited</span><strong>${dfs.visitedCount ?? 0}</strong></div>
+          </div>
+        </div>
+        <p class="preview-note">
+          Live Java race comparison computed. Full 3D animated wave and race playback lands in Phase 6.
+        </p>
+        <div class="preview-actions">
+          <button id="previewPlayBtn" type="button" class="btn btn-primary">Play This Maze Yourself</button>
+          <button id="previewBackBtn" type="button" class="btn">Back to Mode Select</button>
+        </div>
+      `;
+    }
+
+    solverPreviewPanel.querySelector('#previewPlayBtn').addEventListener('click', () => {
+      appState.setMode({ type: 'play' });
+      launchPlaySession({ regenerate: false, playFlyover: true });
+    });
+    solverPreviewPanel.querySelector('#previewBackBtn').addEventListener('click', () => {
+      screenManager.goTo('mode');
+    });
+    solverPreviewPanel.classList.remove('is-hidden');
+  }
+
+  async function launchSolverPreview() {
+    if (isTransitioning) return;
+    isTransitioning = true;
+    activeHint = null;
+    mazeRenderer.clearHint();
+    setPaused(false);
+    hintBtn.classList.add('is-hidden');
+    gameControlsHint.classList.add('is-hidden');
+    minimapCard.classList.remove('is-hidden');
+
+    const { mode, world } = appState.state;
+    const isRace = mode.type === 'race';
+    screenManager.showLoading(isRace ? 'Running BFS vs DFS Race...' : `Solving Maze (${mode.algo})...`);
+
+    try {
+      const maze = appState.state.currentMaze || await api.getMaze();
+      appState.setCurrentMaze(maze);
+
+      const res = isRace ? await api.raceMaze() : await api.solveMaze(mode.algo);
+      const payload = { type: mode.type, algo: mode.algo, data: res };
+      appState.setLastResult(payload);
+
+      currentSession = null;
+      timerReadout.textContent = '--:--';
+
+      mazeRenderer.buildMaze(maze, { fogOfWar: false });
+      mazeRenderer.applyBiome(world);
+
+      await screenManager.goTo('game', { force: true });
+      stageController.setMode('maze');
+      playerController.setPreviewOverview(maze);
+
+      minimap.resetSession({
+        maze,
+        playerPos: maze.start,
+        fogOfWar: false
+      });
+      minimap.render(0);
+
+      renderSolverPreviewPanel(payload);
+      updateHudTelemetry();
+    } catch (err) {
+      showToast(`Solver preview error: ${err.message}`, 3200);
+    } finally {
+      screenManager.hideLoading();
+      isTransitioning = false;
+    }
+  }
+
+  function launchCurrentMode() {
+    const modeType = appState.state.mode.type;
+    if (modeType === 'play') {
+      return launchPlaySession({ regenerate: false, playFlyover: true });
+    }
+    return launchSolverPreview();
+  }
+
   async function triggerHint() {
     if (
       screenManager.getCurrentScreen() !== 'game' ||
@@ -424,6 +552,22 @@ async function boot() {
     onSelectWorld: selectWorld
   });
 
+  const setupScreen = createSetupScreen({
+    container: screenSetupEl,
+    appState,
+    screenManager,
+    api,
+    onSelectWorld: selectWorld,
+    showToast
+  });
+
+  const modeScreen = createModeScreen({
+    container: screenModeEl,
+    appState,
+    screenManager,
+    onLaunch: launchCurrentMode
+  });
+
   // Register screens with router
   screenManager.register('menu', {
     element: screenMenuEl,
@@ -443,12 +587,12 @@ async function boot() {
     }
   });
 
-  // Setup, Mode, Result, and Stats placeholders (implemented fully in Tasks 3 & 4)
   screenManager.register('setup', {
     element: screenSetupEl,
-    onEnter() {
+    async onEnter() {
       playerController.setInputEnabled(false);
       stageController.setMode('showcase', { behavior: 'orbit' });
+      await setupScreen.onEnter();
     }
   });
 
@@ -457,6 +601,7 @@ async function boot() {
     onEnter() {
       playerController.setInputEnabled(false);
       stageController.setMode('showcase', { behavior: 'orbit' });
+      modeScreen.sync();
     }
   });
 
@@ -473,6 +618,7 @@ async function boot() {
         clearTimeout(victoryDelayTimer);
         victoryDelayTimer = null;
       }
+      solverPreviewPanel.classList.add('is-hidden');
       setPaused(false);
       playerController.setInputEnabled(false);
     }
