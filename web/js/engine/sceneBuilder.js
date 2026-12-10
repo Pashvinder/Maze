@@ -109,9 +109,9 @@ export function buildMazeArchitecture({ grid, materials, cellSize = CELL_SIZE, w
         });
       } else {
         floorCoords.push({ r, c });
-        if (ch === 'S') startCell = { r, c };
-        if (ch === 'E') exitCell = { r, c };
-        if (ch === 'A') alcoveCell = { r, c };
+        if (ch === 'S') startCell = { row: r, col: c };
+        if (ch === 'E') exitCell = { row: r, col: c };
+        if (ch === 'A') alcoveCell = { row: r, col: c };
       }
     }
   }
@@ -391,10 +391,11 @@ export async function createShowcaseCorridor({ scene, manifest, biomeManager }) 
   });
 
   // Alcove focal pedestal at (2, 2) for architectural depth showcase
+  const alcoveCell = arch.alcoveCell || { row: 2, col: 2 };
   const alcovePos = new THREE.Vector3(
-    (arch.alcoveCell.col + 0.5) * CELL_SIZE,
+    (alcoveCell.col + 0.5) * CELL_SIZE,
     0,
-    (arch.alcoveCell.row + 0.5) * CELL_SIZE
+    (alcoveCell.row + 0.5) * CELL_SIZE
   );
   const plinthGeo = new THREE.CylinderGeometry(0.45, 0.55, 0.72, 8);
   const plinthMat = new THREE.MeshStandardMaterial({ color: 0x3b3e46, roughness: 0.75, metalness: 0.15 });
@@ -468,21 +469,32 @@ export async function createShowcaseCorridor({ scene, manifest, biomeManager }) 
   const portalDiscTex = createPortalDiscTexture();
   const swirlSprite = createSwirlSprite();
 
-  const portalDiscGeo = new THREE.CircleGeometry(0.84, 32);
+  const portalBackGeo = new THREE.CircleGeometry(0.64, 32);
+  const portalBackMat = new THREE.MeshBasicMaterial({
+    color: 0x05070b,
+    transparent: true,
+    opacity: 0.88,
+    side: THREE.DoubleSide
+  });
+  const portalBack = new THREE.Mesh(portalBackGeo, portalBackMat);
+  portalBack.position.set(0, 0.98, -0.02);
+  portalGroup.add(portalBack);
+
+  const portalDiscGeo = new THREE.CircleGeometry(0.63, 32);
   const portalDiscMat = new THREE.MeshBasicMaterial({
     color: 0xffb347,
     map: portalDiscTex,
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.94,
     side: THREE.DoubleSide,
     depthWrite: false,
     blending: THREE.AdditiveBlending
   });
   const portalDisc = new THREE.Mesh(portalDiscGeo, portalDiscMat);
-  portalDisc.position.set(0, 1.05, -0.04);
+  portalDisc.position.set(0, 0.98, -0.04);
   portalGroup.add(portalDisc);
 
-  const portalRingGeo = new THREE.TorusGeometry(0.86, 0.045, 10, 36);
+  const portalRingGeo = new THREE.TorusGeometry(0.65, 0.036, 10, 36);
   const portalRingMat = new THREE.MeshStandardMaterial({
     color: 0xffe4a8,
     emissive: 0xffa833,
@@ -490,7 +502,7 @@ export async function createShowcaseCorridor({ scene, manifest, biomeManager }) 
     roughness: 0.2
   });
   const portalRing = new THREE.Mesh(portalRingGeo, portalRingMat);
-  portalRing.position.set(0, 1.05, -0.04);
+  portalRing.position.set(0, 0.98, -0.04);
   portalGroup.add(portalRing);
 
   // Portal orbiting particle swirl
@@ -499,18 +511,18 @@ export async function createShowcaseCorridor({ scene, manifest, biomeManager }) 
   const swirlData = [];
   for (let i = 0; i < SWIRL_COUNT; i++) {
     const angle = (i / SWIRL_COUNT) * Math.PI * 2;
-    const radius = 0.28 + Math.random() * 0.62;
-    swirlData.push({ angle, radius, speed: 1.1 + Math.random() * 1.4, zOff: (Math.random() - 0.5) * 0.25 });
+    const radius = 0.16 + Math.random() * 0.44;
+    swirlData.push({ angle, radius, speed: 1.1 + Math.random() * 1.4, zOff: (Math.random() - 0.5) * 0.2 });
     swirlPos[i * 3] = Math.cos(angle) * radius;
-    swirlPos[i * 3 + 1] = 1.05 + Math.sin(angle) * radius;
-    swirlPos[i * 3 + 2] = -0.1 + swirlData[i].zOff;
+    swirlPos[i * 3 + 1] = 0.98 + Math.sin(angle) * radius;
+    swirlPos[i * 3 + 2] = -0.08 + swirlData[i].zOff;
   }
   const swirlGeo = new THREE.BufferGeometry();
   swirlGeo.setAttribute('position', new THREE.BufferAttribute(swirlPos, 3));
   const swirlMat = new THREE.PointsMaterial({
     color: 0xfff0c2,
     map: swirlSprite,
-    size: 0.14,
+    size: 0.12,
     transparent: true,
     opacity: 0.9,
     depthWrite: false,
@@ -520,11 +532,11 @@ export async function createShowcaseCorridor({ scene, manifest, biomeManager }) 
   portalGroup.add(swirlPoints);
 
   const portalLight = new THREE.PointLight(0xffb347, 5.4, 9.5, 1.6);
-  portalLight.position.set(0, 1.3, -0.75);
+  portalLight.position.set(0, 1.25, -0.75);
   portalGroup.add(portalLight);
 
-  sharedGeos.push(portalDiscGeo, portalRingGeo, swirlGeo);
-  sharedMats.push(portalDiscMat, portalRingMat, swirlMat);
+  sharedGeos.push(portalBackGeo, portalDiscGeo, portalRingGeo, swirlGeo);
+  sharedMats.push(portalBackMat, portalDiscMat, portalRingMat, swirlMat);
 
   let activeCfg = biomeManager.getConfig('dungeon');
 
@@ -588,7 +600,7 @@ export async function createShowcaseCorridor({ scene, manifest, biomeManager }) 
       const d = swirlData[i];
       d.angle += dt * d.speed;
       pArr[i * 3] = Math.cos(d.angle) * d.radius;
-      pArr[i * 3 + 1] = 1.05 + Math.sin(d.angle) * d.radius;
+      pArr[i * 3 + 1] = 0.98 + Math.sin(d.angle) * d.radius;
       pArr[i * 3 + 2] = -0.08 + Math.sin(elapsed * 2 + i) * 0.08;
     }
     swirlGeo.attributes.position.needsUpdate = true;

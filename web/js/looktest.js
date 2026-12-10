@@ -10,8 +10,8 @@ import { createCharacterManager, OUTFIT_SWATCHES } from './engine/character.js';
 import { createShowcaseCorridor } from './engine/sceneBuilder.js';
 
 const HERO_RADIUS = 0.42;
-const HERO_MOVE_SPEED = 4.6;
-const EXIT_TRIGGER_DIST = 1.15;
+const HERO_MOVE_SPEED = 5.4;
+const EXIT_TRIGGER_DIST = 1.35;
 
 /**
  * Resolves circle-vs-AABB wall collision cleanly with axis separation for smooth wall sliding.
@@ -117,6 +117,7 @@ async function boot() {
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
+    preserveDrawingBuffer: true,
     powerPreference: 'high-performance'
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
