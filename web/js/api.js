@@ -61,6 +61,9 @@ export async function generateDaily(rows = 10, cols = 10, date = '') {
     method: 'POST',
     body: { rows, cols, date }
   });
+  if (data.maze && data.date) {
+    data.maze.dailyDate = data.date;
+  }
   return data.maze;
 }
 
@@ -100,8 +103,12 @@ export async function solveMaze(algo = 'BFS') {
   return requestJson(`/api/solve?algo=${encodeURIComponent(algo)}`);
 }
 
-export async function raceAlgorithms() {
+export async function raceMaze() {
   return requestJson('/api/race');
+}
+
+export async function raceAlgorithms() {
+  return raceMaze();
 }
 
 export async function startSession(opts = {}) {
