@@ -9,6 +9,7 @@ import { createAppState } from './state.js';
 import { createBiomeManager } from './engine/biomes.js';
 import { createCharacterManager } from './engine/character.js';
 import { createMazeRenderer, CELL_SIZE } from './engine/mazeRenderer.js';
+import { createPathVisualizer } from './engine/pathVisualizer.js';
 import { createPlayerController } from './engine/playerController.js';
 import { createStageController } from './engine/stageMode.js';
 import { createMinimap } from './ui/minimap.js';
@@ -121,6 +122,10 @@ async function boot() {
   const biomeManager = createBiomeManager({ renderer, scene, manifest });
   const characterManager = createCharacterManager({ manifest });
   const mazeRenderer = await createMazeRenderer({ scene, manifest, biomeManager });
+  const pathVisualizer = createPathVisualizer({
+    parentGroup: mazeRenderer.rootGroup,
+    cellSize: CELL_SIZE
+  });
   const minimap = createMinimap({ canvas: minimapCanvas });
 
   let currentSession = null;
@@ -355,6 +360,8 @@ async function boot() {
         fogRadius: 2
       });
       mazeRenderer.applyBiome(world);
+      pathVisualizer.initForMaze(session.maze);
+      pathVisualizer.clearAll();
 
       await screenManager.goTo('game', { force: true });
       stageController.setMode('maze');
@@ -473,6 +480,7 @@ async function boot() {
 
       mazeRenderer.buildMaze(maze, { fogOfWar: false });
       mazeRenderer.applyBiome(world);
+      pathVisualizer.initForMaze(maze);
 
       await screenManager.goTo('game', { force: true });
       stageController.setMode('maze');
@@ -779,6 +787,7 @@ async function boot() {
           z: Number(wp.z.toFixed(3))
         },
         animState: activeHero ? activeHero.getState() : null,
+        pathVis: pathVisualizer.getStats(),
         fps: Number(fpsSmoothed.toFixed(1)),
         drawCalls: lastDrawCalls,
         triangles: lastTriangles
@@ -807,6 +816,7 @@ async function boot() {
         // Keep ambient maze atmosphere subtle without advancing player movement/timer
         mazeRenderer.update(0, elapsed);
       }
+      pathVisualizer.update(dt);
 
       if (appState.state.mode.type === 'play') {
         const wp = playerController.getWorldPosition();
