@@ -82,8 +82,14 @@ public class Phase2Test {
             home.status == 200 &&
             home.contentType != null &&
             home.contentType.contains("text/html") &&
-            home.body.contains("MazeQuest 3D") &&
-            home.body.contains("/api/maze"));
+            home.body.contains("MazeQuest 3D"));
+
+        HttpResponse apiTest = sendRequest("GET", "/api-test.html", null);
+        check("GET /api-test.html serves API test console with HTTP 200",
+            apiTest.status == 200 &&
+            apiTest.contentType != null &&
+            apiTest.contentType.contains("text/html") &&
+            apiTest.body.contains("/api/maze"));
 
         HttpResponse traversal = sendRequest("GET", "/../Main.java", null);
         check("GET /../Main.java blocks path traversal with 403/404",

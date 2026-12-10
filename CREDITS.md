@@ -16,3 +16,4 @@ Every external frontend library, 3D model, texture, and audio asset bundled loca
 | `jungle/floor_*` (`Mossy Cobblestone` — color, normal, roughness 1K JPG) | PBR Texture Set | Sơn Nguyễn (Poly Haven) | CC0 1.0 | https://polyhaven.com/a/mossy_cobblestone |
 | `ice/wall_*` (`Ice003` — color, normalGL, roughness 1K JPG) | PBR Texture Set | Lennart Demes (ambientCG) | CC0 1.0 | https://ambientcg.com/view?id=Ice003 |
 | `ice/floor_*` (`Snow006` — color, normalGL, roughness 1K JPG) | PBR Texture Set | Lennart Demes (ambientCG) | CC0 1.0 | https://ambientcg.com/view?id=Snow006 |
+| `web/js/engine/soundManager.js` (Procedural Web Audio SFX & Ambience) | Synthesized Audio Engine (Browser Web Audio API) | MazeQuest 3D Project (Original Procedural Synthesis) | Project / CC0 | N/A (100% Offline Runtime Synthesis) |
