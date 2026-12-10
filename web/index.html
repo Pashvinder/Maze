@@ -79,8 +79,52 @@
       <canvas id="minimapCanvas" width="184" height="184" aria-label="2D Maze Minimap"></canvas>
     </aside>
 
-    <!-- Phase 6 Preview Panel (Auto Solve / Race) -->
-    <aside id="solverPreviewPanel" class="solver-preview-panel is-hidden" aria-label="Solver Preview"></aside>
+    <!-- In-Game Auto Solve HUD Panel -->
+    <aside id="solveHudPanel" class="mode-hud-panel is-hidden" aria-label="Auto Solve Playback Controls">
+      <div class="mode-hud-header">
+        <div>
+          <div class="eyebrow">Auto Solve</div>
+          <h3 id="solveAlgoTitle" class="mode-hud-title">BFS</h3>
+        </div>
+        <span id="solvePhaseBadge" class="badge-pill">Exploring</span>
+      </div>
+
+      <div class="mode-hud-telemetry">
+        <div class="mode-hud-stat">
+          <span class="telemetry-key">Visited Cells</span>
+          <strong id="solveVisitedReadout" class="mono-value">0 / 0</strong>
+        </div>
+        <div class="mode-hud-stat">
+          <span class="telemetry-key">Step</span>
+          <strong id="solveStepReadout" class="mono-value">0 / 0</strong>
+        </div>
+      </div>
+
+      <div class="direction-feed-wrap">
+        <div class="direction-feed-header">
+          <span class="telemetry-key">Step-by-Step Directions</span>
+        </div>
+        <ol id="solveDirectionFeed" class="direction-feed" aria-label="Step-by-step direction feed"></ol>
+      </div>
+
+      <div class="mode-hud-controls">
+        <div class="mode-hud-row">
+          <button id="solvePlayPauseBtn" type="button" class="btn btn-primary btn-sm">Pause</button>
+          <div class="speed-group" role="group" aria-label="Playback Speed">
+            <button type="button" class="seg-btn btn-sm" data-solve-speed="0.5">0.5x</button>
+            <button type="button" class="seg-btn btn-sm is-active" data-solve-speed="1">1x</button>
+            <button type="button" class="seg-btn btn-sm" data-solve-speed="2">2x</button>
+            <button type="button" class="seg-btn btn-sm" data-solve-speed="4">4x</button>
+          </div>
+        </div>
+        <div class="mode-hud-btn-grid">
+          <button id="solveCameraBtn" type="button" class="btn btn-sm">Camera: Overview</button>
+          <button id="solveRestartBtn" type="button" class="btn btn-sm">Restart</button>
+          <button id="solveSkipBtn" type="button" class="btn btn-sm">Skip to Result</button>
+          <button id="solveBackBtn" type="button" class="btn btn-sm">Back to Mode Select</button>
+        </div>
+      </div>
+    </aside>
 
     <!-- Pause Menu Overlay -->
     <div id="pauseOverlay" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">

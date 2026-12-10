@@ -1054,94 +1054,173 @@ button:disabled {
   color: var(--accent);
 }
 
-/* Phase 6 Preview Panel */
-.solver-preview-panel {
+/* Phase 6 In-Game Playback / Mode HUD Panels */
+.mode-hud-panel {
   position: fixed;
   left: 12px;
   bottom: 12px;
-  width: 390px;
+  width: 348px;
   max-width: calc(100vw - 24px);
-  padding: 16px 18px;
-  background: rgba(18, 18, 18, 0.95);
+  padding: 14px 16px;
+  background: rgba(15, 15, 15, 0.94);
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   z-index: 22;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
-.preview-header {
+.mode-hud-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.preview-title {
+.mode-hud-title {
   margin: 2px 0 0 0;
   font-family: Georgia, "Times New Roman", Times, serif;
   font-size: 18px;
   font-weight: 600;
-}
-
-.preview-metrics {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 0;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-}
-
-.preview-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.preview-row strong {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color: var(--text-primary);
 }
 
-.preview-compare-grid {
+.mode-hud-telemetry {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
 }
 
-.preview-algo-box {
-  padding: 10px;
+.mode-hud-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.direction-feed-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.direction-feed-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.direction-feed {
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  max-height: 112px;
+  overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 4px;
   display: flex;
-  flex-direction: column;
-  gap: 5px;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
-.preview-algo-name {
+.direction-step-item {
+  padding: 3px 7px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--accent);
-}
-
-.preview-note {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.45;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
-.preview-actions {
+.direction-step-item.is-done {
+  color: var(--text-primary);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.direction-step-item.is-active {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: #38bdf8;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.direction-step-item.is-dfs.is-active {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: #f59e0b;
+}
+
+.mode-hud-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mode-hud-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.speed-group {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  flex: 1;
+}
+
+.speed-group .seg-btn {
+  padding: 5px 6px;
+  font-size: 11px;
+}
+
+.mode-hud-btn-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 6px;
+}
+
+.badge-pill.is-bfs {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: #38bdf8;
+  color: #7dd3fc;
+}
+
+.badge-pill.is-dfs {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: #f59e0b;
+  color: #fcd34d;
+}
+
+.badge-pill.is-complete {
+  background: rgba(22, 163, 74, 0.16);
+  border-color: #16a34a;
+  color: #86efac;
+}
+
+.result-directions-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.result-directions-list {
+  max-height: 116px;
+  overflow-y: auto;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
 }
 
 /* Screen 5: Result Screen */

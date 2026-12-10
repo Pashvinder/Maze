@@ -10,6 +10,7 @@ import { createBiomeManager } from './engine/biomes.js';
 import { createCharacterManager } from './engine/character.js';
 import { createMazeRenderer, CELL_SIZE } from './engine/mazeRenderer.js';
 import { createPathVisualizer } from './engine/pathVisualizer.js';
+import { createPlaybackController } from './engine/playbackController.js';
 import { createPlayerController } from './engine/playerController.js';
 import { createStageController } from './engine/stageMode.js';
 import { createMinimap } from './ui/minimap.js';
@@ -53,7 +54,19 @@ async function boot() {
   const cameraBtn = document.getElementById('cameraBtn');
   const pauseBtn = document.getElementById('pauseBtn');
   const gameControlsHint = document.getElementById('gameControlsHint');
-  const solverPreviewPanel = document.getElementById('solverPreviewPanel');
+
+  const solveHudPanel = document.getElementById('solveHudPanel');
+  const solveAlgoTitle = document.getElementById('solveAlgoTitle');
+  const solvePhaseBadge = document.getElementById('solvePhaseBadge');
+  const solveVisitedReadout = document.getElementById('solveVisitedReadout');
+  const solveStepReadout = document.getElementById('solveStepReadout');
+  const solveDirectionFeed = document.getElementById('solveDirectionFeed');
+  const solvePlayPauseBtn = document.getElementById('solvePlayPauseBtn');
+  const solveSpeedBtns = Array.from(document.querySelectorAll('[data-solve-speed]'));
+  const solveCameraBtn = document.getElementById('solveCameraBtn');
+  const solveRestartBtn = document.getElementById('solveRestartBtn');
+  const solveSkipBtn = document.getElementById('solveSkipBtn');
+  const solveBackBtn = document.getElementById('solveBackBtn');
 
   const pauseOverlay = document.getElementById('pauseOverlay');
   const pauseResumeBtn = document.getElementById('pauseResumeBtn');
@@ -129,6 +142,7 @@ async function boot() {
   const minimap = createMinimap({ canvas: minimapCanvas });
 
   let currentSession = null;
+  let activeGameView = 'play'; // 'play' | 'solve' | 'race' | 'replay' | 'compare'
   let activeHero = null;
   let activeHint = null;
   let heroLoadToken = 0;
@@ -140,6 +154,8 @@ async function boot() {
   let lastDrawCalls = 0;
   let lastTriangles = 0;
   let fpsSmoothed = 60;
+  let lastDirectionHighlight = -2;
+  let solveDirectionItems = [];
 
   function showToast(message, durationMs = 2400) {
     toastBanner.textContent = message;
@@ -162,14 +178,18 @@ async function boot() {
     const dailyTag = mazeConfig.isDaily ? ' • Daily' : '';
     modeMetaBadge.textContent = `${mazeConfig.rows}x${mazeConfig.cols} ${diffLabel}${dailyTag}`;
 
-    if (mode.type !== 'play') {
-      stepsReadout.textContent = '--';
+    if (activeGameView !== 'play') {
+      stepsReadout.textContent = activeGameView === 'solve'
+        ? solveStepReadout.textContent
+        : '--';
       hintsReadout.textContent = '--';
       shiftsReadout.textContent = '0';
       wallShiftsCell.classList.add('is-hidden');
-      minimapCoords.textContent = mode.type === 'race' ? 'Race Preview' : `${mode.algo} Preview`;
+      pauseBtn.textContent = 'Mode Select (Esc)';
       return;
     }
+
+    pauseBtn.textContent = 'Pause (Esc)';
 
     if (!currentSession) {
       stepsReadout.textContent = '0 / --';
@@ -193,8 +213,11 @@ async function boot() {
     api,
     callbacks: {
       onCameraModeChange(camMode) {
-        cameraBtn.textContent = `Camera (C): ${camMode === 'overview' ? 'Overview' : 'Follow'}`;
+        const label = camMode === 'overview' ? 'Overview' : 'Follow';
+        cameraBtn.textContent = `Camera (C): ${label}`;
         cameraBtn.classList.toggle('is-active', camMode === 'overview');
+        solveCameraBtn.textContent = `Camera: ${label}`;
+        solveCameraBtn.classList.toggle('is-active', camMode === 'overview');
       },
       onFlyoverSkip() {
         showToast('Flyover skipped', 1400);
@@ -245,6 +268,117 @@ async function boot() {
     biomeManager,
     mazeRenderer,
     playerController
+  });
+
+  function buildSolveDirectionFeed(directions, algo) {
+    solveDirectionFeed.innerHTML = '';
+    solveDirectionItems = [];
+    lastDirectionHighlight = -2;
+
+    if (!Array.isArray(directions) || directions.length === 0) {
+      const emptyLi = document.createElement('li');
+      emptyLi.className = 'field-hint';
+      emptyLi.textContent = '0 steps required.';
+      solveDirectionFeed.appendChild(emptyLi);
+      return;
+    }
+
+    const isDfs = String(algo).toUpperCase() === 'DFS';
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < directions.length; i++) {
+      const li = document.createElement('li');
+      li.className = `direction-step-item${isDfs ? ' is-dfs' : ''}`;
+      li.textContent = `${i + 1}. ${directions[i]}`;
+      frag.appendChild(li);
+      solveDirectionItems.push(li);
+    }
+    solveDirectionFeed.appendChild(frag);
+  }
+
+  function syncSolveHud(snapshot) {
+    if (!snapshot || snapshot.mode !== 'solve') return;
+
+    const isDfs = snapshot.algo === 'DFS';
+    solveAlgoTitle.textContent = snapshot.algo;
+
+    const phaseLabel = snapshot.phase === 'exploring'
+      ? 'Exploring'
+      : snapshot.phase === 'traversing'
+        ? 'Traversing Path'
+        : 'Complete';
+
+    solvePhaseBadge.textContent = phaseLabel;
+    solvePhaseBadge.className = 'badge-pill';
+    if (snapshot.phase === 'complete') {
+      solvePhaseBadge.classList.add('is-complete');
+    } else if (isDfs) {
+      solvePhaseBadge.classList.add('is-dfs');
+    } else {
+      solvePhaseBadge.classList.add('is-bfs');
+    }
+
+    solveVisitedReadout.textContent = `${snapshot.visitedCount} / ${snapshot.totalVisited}`;
+    solveStepReadout.textContent = `${snapshot.currentStep} / ${snapshot.totalSteps}`;
+    stepsReadout.textContent = `${snapshot.currentStep} / ${snapshot.totalSteps}`;
+    minimapCoords.textContent = `${snapshot.algo} • ${phaseLabel}`;
+
+    solvePlayPauseBtn.textContent = snapshot.paused ? 'Play' : 'Pause';
+    solveSpeedBtns.forEach((btn) => {
+      btn.classList.toggle('is-active', Number(btn.dataset.solveSpeed) === snapshot.speed);
+    });
+
+    const activeIdx = snapshot.activeDirectionIndex;
+    const isComplete = snapshot.phase === 'complete';
+    for (let i = 0; i < solveDirectionItems.length; i++) {
+      const item = solveDirectionItems[i];
+      item.classList.toggle('is-active', !isComplete && i === activeIdx);
+      item.classList.toggle('is-done', isComplete || (activeIdx >= 0 && i < activeIdx));
+    }
+    if (activeIdx !== lastDirectionHighlight) {
+      lastDirectionHighlight = activeIdx;
+      if (activeIdx >= 0 && solveDirectionItems[activeIdx]) {
+        solveDirectionItems[activeIdx].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    }
+  }
+
+  const playbackController = createPlaybackController({
+    mazeRenderer,
+    pathVisualizer,
+    playerController,
+    characterManager,
+    minimap,
+    callbacks: {
+      onStateChange(snapshot) {
+        if (snapshot.mode === 'solve') {
+          syncSolveHud(snapshot);
+        }
+      },
+      onComplete(snapshot) {
+        if (snapshot.mode === 'solve') {
+          syncSolveHud(snapshot);
+          if (victoryDelayTimer) clearTimeout(victoryDelayTimer);
+          victoryDelayTimer = setTimeout(() => {
+            victoryDelayTimer = null;
+            if (screenManager.getCurrentScreen() === 'game' && activeGameView === 'solve') {
+              screenManager.goTo('result');
+            }
+          }, 1200);
+        }
+      },
+      onSkipToResult(snapshot) {
+        if (snapshot.mode === 'solve') {
+          syncSolveHud(snapshot);
+          if (victoryDelayTimer) {
+            clearTimeout(victoryDelayTimer);
+            victoryDelayTimer = null;
+          }
+          if (screenManager.getCurrentScreen() === 'game') {
+            screenManager.goTo('result');
+          }
+        }
+      }
+    }
   });
 
   const screenManager = createScreenManager({
@@ -315,8 +449,12 @@ async function boot() {
     }
     isPaused = Boolean(paused);
     pauseOverlay.classList.toggle('is-hidden', !isPaused);
-    const playActive = appState.state.mode.type === 'play' && !isPaused && (!currentSession || !currentSession.completed);
+    const playActive = activeGameView === 'play' && !isPaused && (!currentSession || !currentSession.completed);
     playerController.setInputEnabled(playActive);
+  }
+
+  function hideAllModeHuds() {
+    solveHudPanel.classList.add('is-hidden');
   }
 
   async function launchPlaySession({ regenerate = false, playFlyover = true } = {}) {
@@ -326,10 +464,12 @@ async function boot() {
       clearTimeout(victoryDelayTimer);
       victoryDelayTimer = null;
     }
+    playbackController.stop();
+    activeGameView = 'play';
     activeHint = null;
     mazeRenderer.clearHint();
     setPaused(false);
-    solverPreviewPanel.classList.add('is-hidden');
+    hideAllModeHuds();
     minimapCard.classList.remove('is-hidden');
     hintBtn.classList.remove('is-hidden');
     gameControlsHint.classList.remove('is-hidden');
@@ -384,95 +524,33 @@ async function boot() {
     }
   }
 
-  function renderSolverPreviewPanel(payload) {
-    if (payload.type === 'solve') {
-      const r = payload.data.result || {};
-      const routes = payload.data.shortestPathCount ?? 0;
-      solverPreviewPanel.innerHTML = `
-        <div class="preview-header">
-          <div>
-            <div class="eyebrow">Phase 6 Preview</div>
-            <h3 class="preview-title">Auto Solve — ${r.algorithmName || payload.algo}</h3>
-          </div>
-          <span class="badge-pill">${r.pathFound ? 'Solved' : 'Unsolvable'}</span>
-        </div>
-        <div class="preview-metrics">
-          <div class="preview-row"><span>Path Length</span><strong>${r.pathLength ?? 0} steps</strong></div>
-          <div class="preview-row"><span>Cells Visited</span><strong>${r.visitedCount ?? 0}</strong></div>
-          <div class="preview-row"><span>Shortest Routes</span><strong>${routes}</strong></div>
-        </div>
-        <p class="preview-note">
-          Live Java solver telemetry computed. Full 3D animated wave and path playback lands in Phase 6.
-        </p>
-        <div class="preview-actions">
-          <button id="previewPlayBtn" type="button" class="btn btn-primary">Play This Maze Yourself</button>
-          <button id="previewBackBtn" type="button" class="btn">Back to Mode Select</button>
-        </div>
-      `;
-    } else {
-      const bfs = payload.data.bfs || {};
-      const dfs = payload.data.dfs || {};
-      const routes = payload.data.shortestPathCount ?? 0;
-      solverPreviewPanel.innerHTML = `
-        <div class="preview-header">
-          <div>
-            <div class="eyebrow">Phase 6 Preview</div>
-            <h3 class="preview-title">BFS vs DFS Race</h3>
-          </div>
-          <span class="badge-pill">Routes: ${routes}</span>
-        </div>
-        <div class="preview-compare-grid">
-          <div class="preview-algo-box">
-            <span class="preview-algo-name">BFS</span>
-            <div class="preview-row"><span>Path</span><strong>${bfs.pathLength ?? 0} steps</strong></div>
-            <div class="preview-row"><span>Visited</span><strong>${bfs.visitedCount ?? 0}</strong></div>
-          </div>
-          <div class="preview-algo-box">
-            <span class="preview-algo-name">DFS</span>
-            <div class="preview-row"><span>Path</span><strong>${dfs.pathLength ?? 0} steps</strong></div>
-            <div class="preview-row"><span>Visited</span><strong>${dfs.visitedCount ?? 0}</strong></div>
-          </div>
-        </div>
-        <p class="preview-note">
-          Live Java race comparison computed. Full 3D animated wave and race playback lands in Phase 6.
-        </p>
-        <div class="preview-actions">
-          <button id="previewPlayBtn" type="button" class="btn btn-primary">Play This Maze Yourself</button>
-          <button id="previewBackBtn" type="button" class="btn">Back to Mode Select</button>
-        </div>
-      `;
-    }
-
-    solverPreviewPanel.querySelector('#previewPlayBtn').addEventListener('click', () => {
-      appState.setMode({ type: 'play' });
-      launchPlaySession({ regenerate: false, playFlyover: true });
-    });
-    solverPreviewPanel.querySelector('#previewBackBtn').addEventListener('click', () => {
-      screenManager.goTo('mode');
-    });
-    solverPreviewPanel.classList.remove('is-hidden');
-  }
-
-  async function launchSolverPreview() {
+  async function launchAutoSolve(algoOverride = null) {
     if (isTransitioning) return;
     isTransitioning = true;
+    if (victoryDelayTimer) {
+      clearTimeout(victoryDelayTimer);
+      victoryDelayTimer = null;
+    }
+    playbackController.stop();
+    activeGameView = 'solve';
     activeHint = null;
     mazeRenderer.clearHint();
     setPaused(false);
+    hideAllModeHuds();
     hintBtn.classList.add('is-hidden');
     gameControlsHint.classList.add('is-hidden');
     minimapCard.classList.remove('is-hidden');
 
-    const { mode, world } = appState.state;
-    const isRace = mode.type === 'race';
-    screenManager.showLoading(isRace ? 'Running BFS vs DFS Race...' : `Solving Maze (${mode.algo})...`);
+    const algo = algoOverride || appState.state.mode.algo || 'BFS';
+    const world = appState.state.world;
+    screenManager.showLoading(`Solving Maze (${algo})...`);
 
     try {
       const maze = appState.state.currentMaze || await api.getMaze();
       appState.setCurrentMaze(maze);
 
-      const res = isRace ? await api.raceMaze() : await api.solveMaze(mode.algo);
-      const payload = { type: mode.type, algo: mode.algo, data: res };
+      const res = await api.solveMaze(algo);
+      const payload = { type: 'solve', algo, data: res };
       appState.setLastResult(payload);
 
       currentSession = null;
@@ -480,23 +558,17 @@ async function boot() {
 
       mazeRenderer.buildMaze(maze, { fogOfWar: false });
       mazeRenderer.applyBiome(world);
-      pathVisualizer.initForMaze(maze);
 
       await screenManager.goTo('game', { force: true });
       stageController.setMode('maze');
-      playerController.setPreviewOverview(maze);
 
-      minimap.resetSession({
-        maze,
-        playerPos: maze.start,
-        fogOfWar: false
-      });
-      minimap.render(0);
-
-      renderSolverPreviewPanel(payload);
+      buildSolveDirectionFeed(res.result?.directions || [], algo);
+      const snapshot = playbackController.startAutoSolve({ maze, algo, solveData: res });
+      syncSolveHud(snapshot);
+      solveHudPanel.classList.remove('is-hidden');
       updateHudTelemetry();
     } catch (err) {
-      showToast(`Solver preview error: ${err.message}`, 3200);
+      showToast(`Auto Solve error: ${err.message}`, 3200);
     } finally {
       screenManager.hideLoading();
       isTransitioning = false;
@@ -508,14 +580,18 @@ async function boot() {
     if (modeType === 'play') {
       return launchPlaySession({ regenerate: false, playFlyover: true });
     }
-    return launchSolverPreview();
+    if (modeType === 'solve') {
+      return launchAutoSolve();
+    }
+    showToast('BFS vs DFS Race activates in the next task.', 2200);
+    return Promise.resolve();
   }
 
   async function triggerHint() {
     if (
       screenManager.getCurrentScreen() !== 'game' ||
       isPaused ||
-      appState.state.mode.type !== 'play' ||
+      activeGameView !== 'play' ||
       !currentSession ||
       currentSession.completed ||
       isTransitioning
@@ -585,6 +661,18 @@ async function boot() {
     onReplaySameMaze: () => {
       appState.setMode({ type: 'play' });
       return launchPlaySession({ regenerate: false, playFlyover: false });
+    },
+    onWatchSolveAgain: (algo) => {
+      appState.setMode({ type: 'solve', algo });
+      return launchAutoSolve(algo);
+    },
+    onPlaySameMaze: () => {
+      appState.setMode({ type: 'play' });
+      return launchPlaySession({ regenerate: false, playFlyover: true });
+    },
+    onRunRace: () => {
+      appState.setMode({ type: 'race' });
+      return launchCurrentMode();
     }
   });
 
@@ -637,7 +725,7 @@ async function boot() {
     onEnter() {
       document.body.classList.add('is-game-screen');
       stageController.setMode('maze');
-      const isPlay = appState.state.mode.type === 'play';
+      const isPlay = activeGameView === 'play';
       playerController.setInputEnabled(isPlay && !isPaused);
       updateHudTelemetry();
     },
@@ -647,7 +735,9 @@ async function boot() {
         clearTimeout(victoryDelayTimer);
         victoryDelayTimer = null;
       }
-      solverPreviewPanel.classList.add('is-hidden');
+      playbackController.stop();
+      pathVisualizer.clearAll();
+      hideAllModeHuds();
       setPaused(false);
       playerController.setInputEnabled(false);
     }
@@ -679,11 +769,37 @@ async function boot() {
     playerController.toggleCameraMode();
   });
   pauseBtn.addEventListener('click', () => {
-    if (appState.state.mode.type === 'play') {
+    if (activeGameView === 'play') {
       setPaused(!isPaused);
     } else {
       screenManager.goTo('mode');
     }
+  });
+
+  // Auto Solve HUD Controls
+  solvePlayPauseBtn.addEventListener('click', () => {
+    playbackController.togglePaused();
+  });
+  solveSpeedBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      playbackController.setSpeed(Number(btn.dataset.solveSpeed));
+    });
+  });
+  solveCameraBtn.addEventListener('click', () => {
+    playerController.toggleCameraMode();
+  });
+  solveRestartBtn.addEventListener('click', () => {
+    if (victoryDelayTimer) {
+      clearTimeout(victoryDelayTimer);
+      victoryDelayTimer = null;
+    }
+    playbackController.restart();
+  });
+  solveSkipBtn.addEventListener('click', () => {
+    playbackController.skipToResult();
+  });
+  solveBackBtn.addEventListener('click', () => {
+    screenManager.goTo('mode');
   });
 
   pauseResumeBtn.addEventListener('click', () => setPaused(false));
@@ -710,7 +826,7 @@ async function boot() {
     const k = e.key.toLowerCase();
     if (k === 'escape') {
       e.preventDefault();
-      if (appState.state.mode.type === 'play') {
+      if (activeGameView === 'play') {
         setPaused(!isPaused);
       } else {
         screenManager.goTo('mode');
@@ -721,6 +837,9 @@ async function boot() {
     } else if (!isPaused && k === 'c') {
       e.preventDefault();
       playerController.toggleCameraMode();
+    } else if (!isPaused && k === ' ' && activeGameView === 'solve') {
+      e.preventDefault();
+      playbackController.togglePaused();
     }
   });
 
@@ -787,6 +906,8 @@ async function boot() {
           z: Number(wp.z.toFixed(3))
         },
         animState: activeHero ? activeHero.getState() : null,
+        activeGameView,
+        playback: playbackController.getSnapshot(),
         pathVis: pathVisualizer.getStats(),
         fps: Number(fpsSmoothed.toFixed(1)),
         drawCalls: lastDrawCalls,
@@ -812,13 +933,16 @@ async function boot() {
     if (stageController.getMode() === 'maze') {
       if (!isPaused) {
         stageController.update(dt, elapsed);
+        if (activeGameView === 'solve' || activeGameView === 'replay') {
+          playbackController.update(dt, elapsed);
+        }
       } else {
         // Keep ambient maze atmosphere subtle without advancing player movement/timer
         mazeRenderer.update(0, elapsed);
       }
       pathVisualizer.update(dt);
 
-      if (appState.state.mode.type === 'play') {
+      if (activeGameView === 'play') {
         const wp = playerController.getWorldPosition();
         const yaw = playerController.getFacingYaw();
         if (

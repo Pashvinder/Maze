@@ -55,6 +55,7 @@ export function createPlayerController({
   let session = null;
   let sessionEpoch = 0;
   let inputEnabled = true;
+  let externalMode = false;
 
   // Logical & visual position state
   let currentCell = { row: 0, col: 0 };
@@ -215,6 +216,7 @@ export function createPlayerController({
 
   function syncSession(nextSession, opts = {}) {
     sessionEpoch++;
+    externalMode = false;
     session = nextSession;
     resetMovementState();
 
@@ -247,6 +249,7 @@ export function createPlayerController({
 
   function setPreviewOverview(maze) {
     sessionEpoch++;
+    externalMode = false;
     session = null;
     resetMovementState();
     inputEnabled = false;
@@ -269,6 +272,41 @@ export function createPlayerController({
     snapCameraToCurrentMode();
     if (callbacks.onCameraModeChange) {
       callbacks.onCameraModeChange(cameraMode);
+    }
+  }
+
+  function setExternalMode(enabled) {
+    externalMode = Boolean(enabled);
+    if (externalMode) {
+      sessionEpoch++;
+      session = null;
+      resetMovementState();
+      inputEnabled = false;
+      flyoverActive = false;
+    }
+  }
+
+  function syncExternalPose({ worldPos: nextPos, cell, yaw, animState, snapCamera = false } = {}) {
+    if (nextPos) {
+      worldPos.copy(nextPos);
+      heroGroup.position.copy(worldPos);
+    }
+    if (cell) {
+      currentCell = { row: cell.row, col: cell.col };
+    }
+    if (yaw !== undefined) {
+      facingYaw = yaw;
+      targetQuat.setFromAxisAngle(UP_AXIS, facingYaw);
+      if (snapCamera && activeHero) {
+        activeHero.root.quaternion.copy(targetQuat);
+      }
+    }
+    if (animState && activeHero) {
+      activeHero.play(animState, 0.14);
+    }
+    mazeRenderer.updatePlayerContext(heroGroup.position, currentCell, null, cameraMode);
+    if (snapCamera) {
+      snapCameraToCurrentMode();
     }
   }
 
@@ -433,7 +471,7 @@ export function createPlayerController({
   }
 
   function handleKeyDown(e) {
-    if (!inputEnabled) return;
+    if (!inputEnabled || externalMode) return;
     const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
 
@@ -511,6 +549,28 @@ export function createPlayerController({
   function update(dt) {
     if (bumpCooldown > 0) {
       bumpCooldown = Math.max(0, bumpCooldown - dt);
+    }
+
+    if (externalMode) {
+      if (activeHero) {
+        activeHero.root.quaternion.slerp(targetQuat, 1 - Math.exp(-16 * dt));
+        activeHero.update(dt);
+      }
+      mazeRenderer.updatePlayerContext(heroGroup.position, currentCell, null, cameraMode);
+      if (cameraMode === 'overview') {
+        computeOverviewPose(desiredCamPos, desiredLookAt);
+        const camAlpha = 1 - Math.exp(-7.5 * dt);
+        camera.position.lerp(desiredCamPos, camAlpha);
+        currentLookTarget.lerp(desiredLookAt, camAlpha);
+        camera.lookAt(currentLookTarget);
+      } else {
+        computeFollowPose(heroGroup.position, desiredCamPos, desiredLookAt);
+        const camAlpha = 1 - Math.exp(-9.5 * dt);
+        camera.position.lerp(desiredCamPos, camAlpha);
+        currentLookTarget.lerp(desiredLookAt, camAlpha);
+        camera.lookAt(currentLookTarget);
+      }
+      return;
     }
 
     // 1. Update cell-to-cell walking interpolation & chaining
@@ -688,6 +748,8 @@ export function createPlayerController({
     setHero,
     syncSession,
     setPreviewOverview,
+    setExternalMode,
+    syncExternalPose,
     startFlyover,
     skipFlyover,
     setCameraMode,

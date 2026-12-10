@@ -15,11 +15,14 @@ function getGridChar(grid, r, c) {
 export function createMinimap({ canvas }) {
   const ctx = canvas.getContext('2d');
   const exploredCells = new Set();
+  const overlayVisitedMap = new Map();
 
   let currentSession = null;
   let activeHint = null;
   let playerFloatPos = null;
   let facingYaw = 0;
+  let overlayPaths = [];
+  let overlayActors = null;
   let dirty = true;
 
   function syncCanvasResolution() {
@@ -63,6 +66,9 @@ export function createMinimap({ canvas }) {
 
   function resetSession(session) {
     exploredCells.clear();
+    overlayVisitedMap.clear();
+    overlayPaths = [];
+    overlayActors = null;
     currentSession = session || null;
     activeHint = null;
     playerFloatPos = session && session.playerPos
@@ -72,7 +78,16 @@ export function createMinimap({ canvas }) {
     dirty = true;
   }
 
-  function updateState({ session, hintPos, yaw, playerCellFloat }) {
+  function updateState({
+    session,
+    hintPos,
+    yaw,
+    playerCellFloat,
+    visitedCells,
+    addVisitedTile,
+    paths,
+    actors
+  }) {
     if (session !== undefined) {
       currentSession = session;
       recordExploration(currentSession);
@@ -90,6 +105,31 @@ export function createMinimap({ canvas }) {
         row: currentSession.playerPos.row,
         col: currentSession.playerPos.col
       };
+    }
+    if (visitedCells !== undefined) {
+      overlayVisitedMap.clear();
+      if (Array.isArray(visitedCells)) {
+        for (let i = 0; i < visitedCells.length; i++) {
+          const item = visitedCells[i];
+          if (item) {
+            overlayVisitedMap.set(`${item.row},${item.col}`, item.layer || 'bfs');
+          }
+        }
+      }
+    }
+    if (addVisitedTile) {
+      const key = `${addVisitedTile.row},${addVisitedTile.col}`;
+      if (!addVisitedTile.layer || addVisitedTile.layer === 'none') {
+        overlayVisitedMap.delete(key);
+      } else {
+        overlayVisitedMap.set(key, addVisitedTile.layer);
+      }
+    }
+    if (paths !== undefined) {
+      overlayPaths = Array.isArray(paths) ? paths : [];
+    }
+    if (actors !== undefined) {
+      overlayActors = Array.isArray(actors) ? actors : null;
     }
     dirty = true;
   }
@@ -202,6 +242,16 @@ export function createMinimap({ canvas }) {
             ctx.strokeStyle = '#f2c166';
             ctx.lineWidth = 1.25;
             ctx.strokeRect(x + 1.5, y + 1.5, cellSize - 3, cellSize - 3);
+          } else if (overlayVisitedMap.has(key)) {
+            const layer = overlayVisitedMap.get(key);
+            if (layer === 'dfs') {
+              ctx.fillStyle = 'rgba(245, 158, 11, 0.42)';
+            } else if (layer === 'both') {
+              ctx.fillStyle = 'rgba(22, 163, 74, 0.50)';
+            } else {
+              ctx.fillStyle = 'rgba(56, 189, 248, 0.42)';
+            }
+            ctx.fillRect(x + 1, y + 1, Math.max(1, cellSize - 2), Math.max(1, cellSize - 2));
           } else if (isVisited) {
             ctx.fillStyle = 'rgba(224, 180, 103, 0.65)';
             const dotR = Math.max(1.5, cellSize * 0.16);
@@ -230,6 +280,32 @@ export function createMinimap({ canvas }) {
       ctx.stroke();
     }
 
+    // Draw overlay comparison / solver paths
+    if (overlayPaths.length > 0) {
+      for (let pIdx = 0; pIdx < overlayPaths.length; pIdx++) {
+        const pathObj = overlayPaths[pIdx];
+        if (!pathObj || !Array.isArray(pathObj.cells) || pathObj.cells.length < 2) continue;
+        ctx.save();
+        ctx.strokeStyle = pathObj.color || '#38bdf8';
+        ctx.lineWidth = Math.max(1.4, cellSize * (pathObj.widthScale || 0.18));
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        if (pathObj.dashed) {
+          ctx.setLineDash([Math.max(2, cellSize * 0.24), Math.max(2, cellSize * 0.18)]);
+        }
+        ctx.beginPath();
+        for (let i = 0; i < pathObj.cells.length; i++) {
+          const pt = pathObj.cells[i];
+          const px = originX + (pt.col + 0.5) * cellSize;
+          const py = originY + (pt.row + 0.5) * cellSize;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     // Draw active Hint marker
     if (activeHint) {
       const hx = originX + (activeHint.col + 0.5) * cellSize;
@@ -249,18 +325,23 @@ export function createMinimap({ canvas }) {
       ctx.fill();
     }
 
-    // Draw directional Player Arrow
-    if (playerFloatPos) {
-      const px = originX + (playerFloatPos.col + 0.5) * cellSize;
-      const py = originY + (playerFloatPos.row + 0.5) * cellSize;
-      const arrowSize = Math.max(3.6, cellSize * 0.38);
-      const angle = Math.atan2(Math.cos(facingYaw), Math.sin(facingYaw));
+    // Draw directional Player / Multi-Actor Arrows
+    const actorsToDraw = (overlayActors && overlayActors.length > 0)
+      ? overlayActors
+      : (playerFloatPos ? [{ row: playerFloatPos.row, col: playerFloatPos.col, yaw: facingYaw, color: '#f5f5f5' }] : []);
+
+    for (let a = 0; a < actorsToDraw.length; a++) {
+      const actor = actorsToDraw[a];
+      const px = originX + (actor.col + 0.5) * cellSize;
+      const py = originY + (actor.row + 0.5) * cellSize;
+      const arrowSize = Math.max(3.4, cellSize * (actorsToDraw.length > 1 ? 0.32 : 0.38));
+      const angle = Math.atan2(Math.cos(actor.yaw || 0), Math.sin(actor.yaw || 0));
 
       ctx.save();
       ctx.translate(px, py);
       ctx.rotate(angle);
 
-      ctx.fillStyle = '#f5f5f5';
+      ctx.fillStyle = actor.color || '#f5f5f5';
       ctx.strokeStyle = '#0c0c0d';
       ctx.lineWidth = 1.2;
       ctx.beginPath();

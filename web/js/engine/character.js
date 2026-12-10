@@ -127,13 +127,16 @@ export function createCharacterManager({ manifest }) {
 
   /**
    * Instantiates an animated, grounded, customizable hero controller.
+   * Supports an optional `ghost` config that shares the cached base texture without
+   * allocating extra outfit canvases.
    */
-  async function createHero(heroId, initialColorHex = null) {
+  async function createHero(heroId, initialColorHex = null, options = {}) {
     const template = await loadTemplate(heroId);
     const { cfg, gltf, sourceCanvas, sourcePixels, baseTexture } = template;
+    const ghostCfg = options && options.ghost ? options.ghost : null;
 
     const container = new THREE.Group();
-    container.name = `hero-${heroId}`;
+    container.name = ghostCfg ? `ghost-${heroId}` : `hero-${heroId}`;
 
     const modelRoot = SkeletonUtils.clone(gltf.scene);
     container.add(modelRoot);
@@ -152,15 +155,30 @@ export function createCharacterManager({ manifest }) {
       }
 
       if (obj.isMesh) {
-        obj.castShadow = true;
-        obj.receiveShadow = true;
+        obj.castShadow = !ghostCfg;
+        obj.receiveShadow = !ghostCfg;
         obj.frustumCulled = false;
 
         if (obj.material) {
           if (!materialMap.has(obj.material)) {
             const clonedMat = obj.material.clone();
-            clonedMat.roughness = Math.max(clonedMat.roughness ?? 0.75, 0.55);
-            clonedMat.metalness = clonedMat.metalness ?? 0.08;
+            if (ghostCfg) {
+              clonedMat.transparent = true;
+              clonedMat.opacity = ghostCfg.opacity ?? 0.56;
+              clonedMat.depthWrite = true;
+              clonedMat.roughness = 0.35;
+              clonedMat.metalness = 0.05;
+              if (ghostCfg.color !== undefined) {
+                clonedMat.color.setHex(ghostCfg.color);
+              }
+              if (ghostCfg.emissive !== undefined) {
+                clonedMat.emissive.setHex(ghostCfg.emissive);
+                clonedMat.emissiveIntensity = ghostCfg.emissiveIntensity ?? 0.9;
+              }
+            } else {
+              clonedMat.roughness = Math.max(clonedMat.roughness ?? 0.75, 0.55);
+              clonedMat.metalness = clonedMat.metalness ?? 0.08;
+            }
             materialMap.set(obj.material, clonedMat);
             instanceMaterials.add(clonedMat);
           }
@@ -174,7 +192,7 @@ export function createCharacterManager({ manifest }) {
     let outfitCtx = null;
     let outfitTexture = null;
 
-    if (sourceCanvas && baseTexture) {
+    if (!ghostCfg && sourceCanvas && baseTexture) {
       outfitCanvas = document.createElement('canvas');
       outfitCanvas.width = sourceCanvas.width;
       outfitCanvas.height = sourceCanvas.height;
