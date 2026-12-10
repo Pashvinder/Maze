@@ -54,6 +54,7 @@ export function createPlayerController({
   let activeHero = null;
   let session = null;
   let sessionEpoch = 0;
+  let inputEnabled = true;
 
   // Logical & visual position state
   let currentCell = { row: 0, col: 0 };
@@ -405,6 +406,7 @@ export function createPlayerController({
   }
 
   function handleKeyDown(e) {
+    if (!inputEnabled) return;
     const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
 
@@ -466,6 +468,7 @@ export function createPlayerController({
   }
 
   function handlePointerDown() {
+    if (!inputEnabled) return;
     if (flyoverActive) {
       skipFlyover(true);
     }
@@ -585,7 +588,7 @@ export function createPlayerController({
       if (bumpTimer === 0) {
         heroGroup.position.copy(worldPos);
       }
-    } else if (!waitingChain && !awaitingServer && bumpCooldown <= 0 && session && !session.completed) {
+    } else if (inputEnabled && !waitingChain && !awaitingServer && bumpCooldown <= 0 && session && !session.completed) {
       // 3. Held key continuation when standing at cell center
       const held = getActiveHeldDir();
       if (held && !flyoverActive) {
@@ -645,6 +648,14 @@ export function createPlayerController({
     }
   }
 
+  function setInputEnabled(enabled) {
+    inputEnabled = Boolean(enabled);
+    if (!inputEnabled) {
+      heldDirs.length = 0;
+      queuedDir = null;
+    }
+  }
+
   return {
     heroGroup,
     setHero,
@@ -653,10 +664,12 @@ export function createPlayerController({
     skipFlyover,
     setCameraMode,
     toggleCameraMode,
+    setInputEnabled,
     update,
     dispose,
     getCameraMode: () => cameraMode,
     isFlyoverActive: () => flyoverActive,
+    isInputEnabled: () => inputEnabled,
     getFacingYaw: () => facingYaw,
     getWorldPosition: () => heroGroup.position,
     getCurrentCell: () => ({ ...currentCell }),

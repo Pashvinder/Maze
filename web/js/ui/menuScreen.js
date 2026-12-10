@@ -1,0 +1,121 @@
+import { VALID_WORLDS, getLocalDateString } from '../state.js';
+
+const WORLD_LABELS = {
+  dungeon: 'Dungeon',
+  jungle: 'Jungle',
+  ice: 'Ice'
+};
+
+/**
+ * Main Menu overlay anchored over the live 3D Showcase Stage.
+ */
+export function createMenuScreen({
+  container,
+  appState,
+  screenManager,
+  api,
+  onSelectWorld,
+  onToggleGraphics,
+  showToast
+}) {
+  container.innerHTML = `
+    <div class="menu-layout">
+      <div class="menu-panel">
+        <div class="eyebrow">3D Labyrinth Explorer</div>
+        <h1 class="editorial-title">MazeQuest 3D</h1>
+        <p class="editorial-subtitle">
+          Navigate torchlit corridors, race pathfinding algorithms, and conquer shifting stone mazes.
+        </p>
+
+        <div class="menu-actions">
+          <button id="menuStartBtn" type="button" class="btn btn-primary btn-lg">Start Adventure</button>
+          <button id="menuDailyBtn" type="button" class="btn btn-lg">Daily Challenge</button>
+          <button id="menuStatsBtn" type="button" class="btn btn-lg">Stats &amp; Leaderboard</button>
+        </div>
+
+        <div class="menu-footer">
+          <div class="utility-group">
+            <span class="utility-label">World Preview</span>
+            <div class="seg-group seg-3" id="menuWorldGroup">
+              ${VALID_WORLDS.map((w) => `<button type="button" class="seg-btn" data-menu-world="${w}">${WORLD_LABELS[w]}</button>`).join('')}
+            </div>
+          </div>
+
+          <div class="utility-row">
+            <button id="menuGraphicsBtn" type="button" class="btn btn-sm">Graphics: High</button>
+            <div class="discreet-links">
+              <a class="discreet-link" href="./looktest.html">Look Test</a>
+              <span class="link-sep">/</span>
+              <a class="discreet-link" href="./api-test.html">API Console</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const startBtn = container.querySelector('#menuStartBtn');
+  const dailyBtn = container.querySelector('#menuDailyBtn');
+  const statsBtn = container.querySelector('#menuStatsBtn');
+  const graphicsBtn = container.querySelector('#menuGraphicsBtn');
+  const worldBtns = Array.from(container.querySelectorAll('[data-menu-world]'));
+
+  function sync() {
+    const { world, graphicsPreset } = appState.state;
+    worldBtns.forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.menuWorld === world);
+    });
+    graphicsBtn.textContent = `Graphics: ${graphicsPreset === 'high' ? 'High' : 'Low'}`;
+    graphicsBtn.classList.toggle('is-active', graphicsPreset === 'high');
+  }
+
+  startBtn.addEventListener('click', () => {
+    appState.setMazeConfig({ isDaily: false, dailyDate: '' });
+    screenManager.goTo('hero');
+  });
+
+  dailyBtn.addEventListener('click', async () => {
+    const { rows, cols } = appState.state.mazeConfig;
+    const today = getLocalDateString();
+    screenManager.showLoading('Generating Daily Challenge...');
+    try {
+      const maze = await api.generateDaily(rows, cols, today);
+      appState.setCurrentMaze(maze);
+      appState.setMazeConfig({
+        rows: maze.rows,
+        cols: maze.cols,
+        difficulty: 'MEDIUM',
+        isDaily: true,
+        dailyDate: maze.dailyDate || today
+      });
+      await screenManager.goTo('hero');
+    } catch (err) {
+      showToast(`Daily Challenge failed: ${err.message}`, 3200);
+    } finally {
+      screenManager.hideLoading();
+    }
+  });
+
+  statsBtn.addEventListener('click', () => {
+    screenManager.goTo('stats');
+  });
+
+  graphicsBtn.addEventListener('click', () => {
+    onToggleGraphics();
+    sync();
+  });
+
+  worldBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      onSelectWorld(btn.dataset.menuWorld);
+      sync();
+    });
+  });
+
+  appState.subscribe(() => sync());
+  sync();
+
+  return {
+    sync
+  };
+}

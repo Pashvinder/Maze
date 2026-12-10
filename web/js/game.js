@@ -5,11 +5,22 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 import * as api from './api.js';
+import { createAppState } from './state.js';
 import { createBiomeManager } from './engine/biomes.js';
-import { createCharacterManager, OUTFIT_SWATCHES } from './engine/character.js';
+import { createCharacterManager } from './engine/character.js';
 import { createMazeRenderer, CELL_SIZE } from './engine/mazeRenderer.js';
 import { createPlayerController } from './engine/playerController.js';
+import { createStageController } from './engine/stageMode.js';
 import { createMinimap } from './ui/minimap.js';
+import { createScreenManager } from './ui/screenManager.js';
+import { createMenuScreen } from './ui/menuScreen.js';
+import { createHeroScreen } from './ui/heroScreen.js';
+
+const WORLD_LABELS = {
+  dungeon: 'Dungeon',
+  jungle: 'Jungle',
+  ice: 'Ice'
+};
 
 function formatTimer(seconds) {
   const safe = Math.max(0, Math.floor(seconds));
@@ -18,50 +29,45 @@ function formatTimer(seconds) {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-function buildStarSvg(earned) {
-  return `<svg class="star-icon${earned ? ' is-earned' : ''}" viewBox="0 0 24 24" fill="${earned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`;
-}
-
 async function boot() {
   const canvas = document.getElementById('viewport');
   const minimapCanvas = document.getElementById('minimapCanvas');
   const minimapCoords = document.getElementById('minimapCoords');
+  const minimapCard = document.getElementById('minimapCard');
 
+  const playerWorldBadge = document.getElementById('playerWorldBadge');
   const modeMetaBadge = document.getElementById('modeMetaBadge');
   const stepsReadout = document.getElementById('stepsReadout');
   const timerReadout = document.getElementById('timerReadout');
   const hintsReadout = document.getElementById('hintsReadout');
   const wallShiftsCell = document.getElementById('wallShiftsCell');
   const shiftsReadout = document.getElementById('shiftsReadout');
+  const fpsBadge = document.getElementById('fpsBadge');
 
   const hintBtn = document.getElementById('hintBtn');
   const cameraBtn = document.getElementById('cameraBtn');
-  const newMazeBtn = document.getElementById('newMazeBtn');
-  const optionsToggleBtn = document.getElementById('optionsToggleBtn');
-  const optionsDrawer = document.getElementById('optionsDrawer');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const gameControlsHint = document.getElementById('gameControlsHint');
+  const solverPreviewPanel = document.getElementById('solverPreviewPanel');
 
-  const sizeSlider = document.getElementById('sizeSlider');
-  const sizeValueLabel = document.getElementById('sizeValueLabel');
-  const swatchRow = document.getElementById('swatchRow');
-  const fogToggleBtn = document.getElementById('fogToggleBtn');
-  const livingToggleBtn = document.getElementById('livingToggleBtn');
-  const graphicsToggleBtn = document.getElementById('graphicsToggleBtn');
-  const restartBtn = document.getElementById('restartBtn');
+  const pauseOverlay = document.getElementById('pauseOverlay');
+  const pauseResumeBtn = document.getElementById('pauseResumeBtn');
+  const pauseRestartBtn = document.getElementById('pauseRestartBtn');
+  const pauseGraphicsBtn = document.getElementById('pauseGraphicsBtn');
+  const pauseModeBtn = document.getElementById('pauseModeBtn');
+  const pauseMenuBtn = document.getElementById('pauseMenuBtn');
 
-  const fpsBadge = document.getElementById('fpsBadge');
-  const callsReadout = document.getElementById('callsReadout');
-  const trisReadout = document.getElementById('trisReadout');
+  const loadingOverlay = document.getElementById('loadingOverlay');
+  const loadingLabel = document.getElementById('loadingLabel');
   const toastBanner = document.getElementById('toastBanner');
 
-  const victoryOverlay = document.getElementById('victoryOverlay');
-  const victoryStars = document.getElementById('victoryStars');
-  const victorySteps = document.getElementById('victorySteps');
-  const victoryOptimal = document.getElementById('victoryOptimal');
-  const victoryScore = document.getElementById('victoryScore');
-  const victoryTime = document.getElementById('victoryTime');
-  const victoryHints = document.getElementById('victoryHints');
-  const playNewMazeBtn = document.getElementById('playNewMazeBtn');
-  const replayMazeBtn = document.getElementById('replayMazeBtn');
+  const screenMenuEl = document.getElementById('screenMenu');
+  const screenHeroEl = document.getElementById('screenHero');
+  const screenSetupEl = document.getElementById('screenSetup');
+  const screenModeEl = document.getElementById('screenMode');
+  const screenGameEl = document.getElementById('screenGame');
+  const screenResultEl = document.getElementById('screenResult');
+  const screenStatsEl = document.getElementById('screenStats');
 
   // Load verified local asset manifest
   const manifestRes = await fetch('./assets/manifest.json');
@@ -70,7 +76,9 @@ async function boot() {
   }
   const manifest = await manifestRes.json();
 
-  // Single persistent WebGLRenderer
+  const appState = createAppState();
+
+  // Single persistent WebGLRenderer shared across all screens
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
@@ -111,28 +119,18 @@ async function boot() {
   const mazeRenderer = await createMazeRenderer({ scene, manifest, biomeManager });
   const minimap = createMinimap({ canvas: minimapCanvas });
 
-  const state = {
-    rows: 10,
-    cols: 10,
-    difficulty: 'MEDIUM',
-    biome: 'dungeon',
-    heroId: 'knight',
-    outfitColor: OUTFIT_SWATCHES[0].hex,
-    fogOfWar: false,
-    livingMaze: false,
-    graphicsPreset: 'high'
-  };
-
   let currentSession = null;
   let activeHero = null;
   let activeHint = null;
   let heroLoadToken = 0;
   let toastTimer = null;
-  let sessionStartMs = performance.now();
+  let activePlayMs = 0;
+  let isPaused = false;
+  let isTransitioning = false;
+  let victoryDelayTimer = null;
   let lastDrawCalls = 0;
   let lastTriangles = 0;
   let fpsSmoothed = 60;
-  let isTransitioning = false;
 
   function showToast(message, durationMs = 2400) {
     toastBanner.textContent = message;
@@ -147,8 +145,22 @@ async function boot() {
   }
 
   function updateHudTelemetry() {
-    const diffLabel = state.difficulty.charAt(0) + state.difficulty.slice(1).toLowerCase();
-    modeMetaBadge.textContent = `${state.rows}x${state.cols} ${diffLabel}`;
+    const { hero, world, mazeConfig, mode } = appState.state;
+    const worldLabel = WORLD_LABELS[world] || 'Dungeon';
+    playerWorldBadge.textContent = `${hero.name} • ${worldLabel}`;
+
+    const diffLabel = mazeConfig.difficulty.charAt(0) + mazeConfig.difficulty.slice(1).toLowerCase();
+    const dailyTag = mazeConfig.isDaily ? ' • Daily' : '';
+    modeMetaBadge.textContent = `${mazeConfig.rows}x${mazeConfig.cols} ${diffLabel}${dailyTag}`;
+
+    if (mode.type !== 'play') {
+      stepsReadout.textContent = '--';
+      hintsReadout.textContent = '--';
+      shiftsReadout.textContent = '0';
+      wallShiftsCell.classList.add('is-hidden');
+      minimapCoords.textContent = mode.type === 'race' ? 'Race Preview' : `${mode.algo} Preview`;
+      return;
+    }
 
     if (!currentSession) {
       stepsReadout.textContent = '0 / --';
@@ -162,22 +174,7 @@ async function boot() {
       minimapCoords.textContent = `(${currentSession.playerPos.row}, ${currentSession.playerPos.col})`;
     }
 
-    wallShiftsCell.classList.toggle('is-hidden', !state.livingMaze);
-  }
-
-  function showVictoryOverlay(session) {
-    const stars = Math.max(0, Math.min(3, session.stars || 0));
-    victoryStars.innerHTML = [1, 2, 3].map((n) => buildStarSvg(n <= stars)).join('');
-    victorySteps.textContent = `${session.steps}`;
-    victoryOptimal.textContent = `${session.optimalSteps}`;
-    victoryScore.textContent = `${session.score}`;
-    victoryTime.textContent = formatTimer(session.elapsedSeconds || 0);
-    victoryHints.textContent = `${session.hintsUsed}`;
-    victoryOverlay.classList.remove('is-hidden');
-  }
-
-  function hideVictoryOverlay() {
-    victoryOverlay.classList.add('is-hidden');
+    wallShiftsCell.classList.toggle('is-hidden', !mode.livingMaze);
   }
 
   const playerController = createPlayerController({
@@ -186,9 +183,9 @@ async function boot() {
     mazeRenderer,
     api,
     callbacks: {
-      onCameraModeChange(mode) {
-        cameraBtn.textContent = `Camera (C): ${mode === 'overview' ? 'Overview' : 'Follow'}`;
-        cameraBtn.classList.toggle('is-active', mode === 'overview');
+      onCameraModeChange(camMode) {
+        cameraBtn.textContent = `Camera (C): ${camMode === 'overview' ? 'Overview' : 'Follow'}`;
+        cameraBtn.classList.toggle('is-active', camMode === 'overview');
       },
       onFlyoverSkip() {
         showToast('Flyover skipped', 1400);
@@ -213,45 +210,42 @@ async function boot() {
         currentSession = completedSession;
         timerReadout.textContent = formatTimer(completedSession.elapsedSeconds || 0);
         updateHudTelemetry();
-        showVictoryOverlay(completedSession);
+        appState.setLastResult(completedSession);
+        playerController.setInputEnabled(false);
+
+        if (victoryDelayTimer) {
+          clearTimeout(victoryDelayTimer);
+        }
+        victoryDelayTimer = setTimeout(() => {
+          victoryDelayTimer = null;
+          if (screenManager.getCurrentScreen() === 'game') {
+            screenManager.goTo('result');
+          }
+        }, 1200);
       }
     }
   });
   scene.add(playerController.heroGroup);
+  playerController.setInputEnabled(false);
 
-  function syncOptionsUi() {
-    sizeSlider.value = String(state.rows);
-    sizeValueLabel.textContent = `${state.rows} x ${state.cols}`;
+  const stageController = await createStageController({
+    scene,
+    camera,
+    domElement: canvas,
+    manifest,
+    biomeManager,
+    mazeRenderer,
+    playerController
+  });
 
-    document.querySelectorAll('[data-size]').forEach((btn) => {
-      btn.classList.toggle('is-active', Number(btn.dataset.size) === state.rows);
-    });
-    document.querySelectorAll('[data-difficulty]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.difficulty === state.difficulty);
-    });
-    document.querySelectorAll('[data-biome]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.biome === state.biome);
-    });
-    document.querySelectorAll('[data-hero]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.hero === state.heroId);
-    });
-    document.querySelectorAll('.swatch-btn').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.color.toLowerCase() === state.outfitColor.toLowerCase());
-    });
-
-    fogToggleBtn.textContent = `Fog of War: ${state.fogOfWar ? 'On' : 'Off'}`;
-    fogToggleBtn.classList.toggle('is-active', state.fogOfWar);
-
-    livingToggleBtn.textContent = `Living Maze: ${state.livingMaze ? 'On' : 'Off'}`;
-    livingToggleBtn.classList.toggle('is-active', state.livingMaze);
-
-    graphicsToggleBtn.textContent = `Graphics: ${state.graphicsPreset === 'high' ? 'High' : 'Low'}`;
-    graphicsToggleBtn.classList.toggle('is-active', state.graphicsPreset === 'high');
-  }
+  const screenManager = createScreenManager({
+    loadingOverlay,
+    loadingLabel
+  });
 
   function applyGraphicsPreset(preset) {
-    state.graphicsPreset = preset === 'low' ? 'low' : 'high';
-    const dpr = state.graphicsPreset === 'high'
+    const normalized = appState.setGraphicsPreset(preset);
+    const dpr = normalized === 'high'
       ? Math.min(window.devicePixelRatio || 1, 2)
       : 1;
 
@@ -264,17 +258,18 @@ async function boot() {
     composer.setSize(w, h);
 
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = state.graphicsPreset === 'high'
+    renderer.shadowMap.type = normalized === 'high'
       ? THREE.PCFSoftShadowMap
       : THREE.BasicShadowMap;
 
-    biomeManager.setGraphicsPreset(state.graphicsPreset);
-    syncOptionsUi();
+    biomeManager.setGraphicsPreset(normalized);
+    pauseGraphicsBtn.textContent = `Graphics: ${normalized === 'high' ? 'High' : 'Low'}`;
+    pauseGraphicsBtn.classList.toggle('is-active', normalized === 'high');
   }
 
-  async function selectHero(heroId) {
+  async function selectHero(heroId, { flourish = false } = {}) {
     const token = ++heroLoadToken;
-    const nextHero = await characterManager.createHero(heroId, state.outfitColor);
+    const nextHero = await characterManager.createHero(heroId, appState.state.hero.outfitColor);
     if (token !== heroLoadToken) {
       nextHero.dispose();
       return;
@@ -282,42 +277,72 @@ async function boot() {
 
     const oldHero = activeHero;
     activeHero = nextHero;
-    state.heroId = heroId;
-    playerController.setHero(activeHero);
+    appState.setHero({ modelId: heroId });
+    stageController.setHero(activeHero, { flourish });
 
     if (oldHero) {
       oldHero.dispose();
     }
-    syncOptionsUi();
   }
 
-  function selectBiome(biomeId) {
-    state.biome = biomeId;
-    mazeRenderer.applyBiome(biomeId);
-    syncOptionsUi();
+  function selectOutfitColor(hex) {
+    const updated = appState.setHero({ outfitColor: hex });
+    if (activeHero) {
+      activeHero.setOutfitColor(updated.outfitColor);
+    }
   }
 
-  async function startMazeGame({ regenerate = true, playFlyover = true } = {}) {
+  function selectWorld(worldId) {
+    const updated = appState.setWorld(worldId);
+    stageController.applyBiome(updated);
+    updateHudTelemetry();
+  }
+
+  function setPaused(paused) {
+    if (screenManager.getCurrentScreen() !== 'game') {
+      isPaused = false;
+      pauseOverlay.classList.add('is-hidden');
+      return;
+    }
+    isPaused = Boolean(paused);
+    pauseOverlay.classList.toggle('is-hidden', !isPaused);
+    const playActive = appState.state.mode.type === 'play' && !isPaused && (!currentSession || !currentSession.completed);
+    playerController.setInputEnabled(playActive);
+  }
+
+  async function launchPlaySession({ regenerate = false, playFlyover = true } = {}) {
     if (isTransitioning) return;
     isTransitioning = true;
-    hideVictoryOverlay();
+    if (victoryDelayTimer) {
+      clearTimeout(victoryDelayTimer);
+      victoryDelayTimer = null;
+    }
     activeHint = null;
     mazeRenderer.clearHint();
+    setPaused(false);
+    solverPreviewPanel.classList.add('is-hidden');
+    minimapCard.classList.remove('is-hidden');
+    hintBtn.classList.remove('is-hidden');
+    gameControlsHint.classList.remove('is-hidden');
 
+    screenManager.showLoading('Preparing 3D Maze...');
     try {
+      const { hero, world, mazeConfig, mode } = appState.state;
       if (regenerate) {
-        await api.generateMaze(state.rows, state.cols, state.difficulty);
+        const gen = await api.generateMaze(mazeConfig.rows, mazeConfig.cols, mazeConfig.difficulty);
+        appState.setCurrentMaze(gen);
       }
 
       const session = await api.startSession({
-        playerName: 'Explorer',
-        difficulty: state.difficulty,
-        fogOfWar: state.fogOfWar,
-        livingMaze: state.livingMaze
+        playerName: hero.name,
+        difficulty: mazeConfig.difficulty,
+        fogOfWar: mode.fogOfWar,
+        livingMaze: mode.livingMaze
       });
 
       currentSession = session;
-      sessionStartMs = performance.now();
+      appState.setCurrentMaze(session.maze);
+      activePlayMs = 0;
       timerReadout.textContent = '00:00';
 
       mazeRenderer.buildMaze(session.maze, {
@@ -325,27 +350,41 @@ async function boot() {
         visibleCells: session.visibleCells,
         fogRadius: 2
       });
-      mazeRenderer.applyBiome(state.biome);
+      mazeRenderer.applyBiome(world);
 
+      await screenManager.goTo('game', { force: true });
+      stageController.setMode('maze');
+      playerController.setCameraMode('follow');
       playerController.syncSession(session, { playFlyover });
+      playerController.setInputEnabled(true);
+
       minimap.resetSession(session);
       minimap.updateState({
         session,
         hintPos: null,
         yaw: playerController.getFacingYaw()
       });
-
       updateHudTelemetry();
-      syncOptionsUi();
     } catch (err) {
-      showToast(`Error: ${err.message}`, 3200);
+      showToast(`Launch error: ${err.message}`, 3200);
     } finally {
+      screenManager.hideLoading();
       isTransitioning = false;
     }
   }
 
   async function triggerHint() {
-    if (!currentSession || currentSession.completed || isTransitioning) return;
+    if (
+      screenManager.getCurrentScreen() !== 'game' ||
+      isPaused ||
+      appState.state.mode.type !== 'play' ||
+      !currentSession ||
+      currentSession.completed ||
+      isTransitioning
+    ) {
+      return;
+    }
+
     try {
       const res = await api.requestHint();
       if (res && res.hint) {
@@ -365,121 +404,146 @@ async function boot() {
     }
   }
 
-  // Initialize curated outfit swatches
-  swatchRow.innerHTML = '';
-  for (const sw of OUTFIT_SWATCHES) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'swatch-btn';
-    btn.title = sw.label;
-    btn.dataset.color = sw.hex;
-    btn.style.backgroundColor = sw.hex;
-    btn.addEventListener('click', () => {
-      state.outfitColor = sw.hex;
-      if (activeHero) {
-        activeHero.setOutfitColor(sw.hex);
+  // Instantiate screen controllers
+  const menuScreen = createMenuScreen({
+    container: screenMenuEl,
+    appState,
+    screenManager,
+    api,
+    onSelectWorld: selectWorld,
+    onToggleGraphics: () => applyGraphicsPreset(appState.state.graphicsPreset === 'high' ? 'low' : 'high'),
+    showToast
+  });
+
+  const heroScreen = createHeroScreen({
+    container: screenHeroEl,
+    appState,
+    screenManager,
+    onSelectHero: selectHero,
+    onSelectOutfitColor: selectOutfitColor,
+    onSelectWorld: selectWorld
+  });
+
+  // Register screens with router
+  screenManager.register('menu', {
+    element: screenMenuEl,
+    onEnter(prevId) {
+      playerController.setInputEnabled(false);
+      stageController.setMode('showcase', { behavior: 'orbit', snap: prevId === null });
+      menuScreen.sync();
+    }
+  });
+
+  screenManager.register('hero', {
+    element: screenHeroEl,
+    onEnter(prevId) {
+      playerController.setInputEnabled(false);
+      stageController.setMode('showcase', { behavior: 'turntable', resetYaw: prevId === 'menu' });
+      heroScreen.sync();
+    }
+  });
+
+  // Setup, Mode, Result, and Stats placeholders (implemented fully in Tasks 3 & 4)
+  screenManager.register('setup', {
+    element: screenSetupEl,
+    onEnter() {
+      playerController.setInputEnabled(false);
+      stageController.setMode('showcase', { behavior: 'orbit' });
+    }
+  });
+
+  screenManager.register('mode', {
+    element: screenModeEl,
+    onEnter() {
+      playerController.setInputEnabled(false);
+      stageController.setMode('showcase', { behavior: 'orbit' });
+    }
+  });
+
+  screenManager.register('game', {
+    element: screenGameEl,
+    onEnter() {
+      stageController.setMode('maze');
+      const isPlay = appState.state.mode.type === 'play';
+      playerController.setInputEnabled(isPlay && !isPaused);
+      updateHudTelemetry();
+    },
+    onLeave() {
+      if (victoryDelayTimer) {
+        clearTimeout(victoryDelayTimer);
+        victoryDelayTimer = null;
       }
-      syncOptionsUi();
-    });
-    swatchRow.appendChild(btn);
-  }
+      setPaused(false);
+      playerController.setInputEnabled(false);
+    }
+  });
 
-  // Wire Top HUD & Drawer controls
+  screenManager.register('result', {
+    element: screenResultEl,
+    onEnter() {
+      playerController.setInputEnabled(false);
+    }
+  });
+
+  screenManager.register('stats', {
+    element: screenStatsEl,
+    onEnter() {
+      playerController.setInputEnabled(false);
+      if (stageController.getMode() !== 'maze') {
+        stageController.setMode('showcase', { behavior: 'orbit' });
+      }
+    }
+  });
+
+  // Screen 4 HUD & Pause controls
   hintBtn.addEventListener('click', triggerHint);
-  cameraBtn.addEventListener('click', () => playerController.toggleCameraMode());
-  newMazeBtn.addEventListener('click', () => startMazeGame({ regenerate: true, playFlyover: true }));
-
-  optionsToggleBtn.addEventListener('click', () => {
-    const isCollapsed = optionsDrawer.classList.toggle('is-collapsed');
-    optionsToggleBtn.setAttribute('aria-expanded', String(!isCollapsed));
-    optionsToggleBtn.classList.toggle('is-active', !isCollapsed);
+  cameraBtn.addEventListener('click', () => {
+    if (isPaused) return;
+    playerController.toggleCameraMode();
+  });
+  pauseBtn.addEventListener('click', () => {
+    if (appState.state.mode.type === 'play') {
+      setPaused(!isPaused);
+    } else {
+      screenManager.goTo('mode');
+    }
   });
 
-  sizeSlider.addEventListener('input', () => {
-    const val = Math.max(5, Math.min(20, Number(sizeSlider.value) || 10));
-    sizeValueLabel.textContent = `${val} x ${val}`;
+  pauseResumeBtn.addEventListener('click', () => setPaused(false));
+  pauseRestartBtn.addEventListener('click', () => launchPlaySession({ regenerate: false, playFlyover: false }));
+  pauseGraphicsBtn.addEventListener('click', () => {
+    applyGraphicsPreset(appState.state.graphicsPreset === 'high' ? 'low' : 'high');
+  });
+  pauseModeBtn.addEventListener('click', () => {
+    setPaused(false);
+    screenManager.goTo('mode');
+  });
+  pauseMenuBtn.addEventListener('click', () => {
+    setPaused(false);
+    screenManager.goTo('menu');
   });
 
-  sizeSlider.addEventListener('change', () => {
-    const val = Math.max(5, Math.min(20, Number(sizeSlider.value) || 10));
-    state.rows = val;
-    state.cols = val;
-    startMazeGame({ regenerate: true, playFlyover: true });
-  });
-
-  document.querySelectorAll('[data-size]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const val = Number(btn.dataset.size) || 10;
-      state.rows = val;
-      state.cols = val;
-      startMazeGame({ regenerate: true, playFlyover: true });
-    });
-  });
-
-  document.querySelectorAll('[data-difficulty]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.difficulty = btn.dataset.difficulty;
-      startMazeGame({ regenerate: true, playFlyover: true });
-    });
-  });
-
-  document.querySelectorAll('[data-biome]').forEach((btn) => {
-    btn.addEventListener('click', () => selectBiome(btn.dataset.biome));
-  });
-
-  document.querySelectorAll('[data-hero]').forEach((btn) => {
-    btn.addEventListener('click', () => selectHero(btn.dataset.hero));
-  });
-
-  fogToggleBtn.addEventListener('click', async () => {
-    state.fogOfWar = !state.fogOfWar;
-    await startMazeGame({ regenerate: false, playFlyover: false });
-    showToast(`Fog of War ${state.fogOfWar ? 'enabled' : 'disabled'}`, 1800);
-  });
-
-  livingToggleBtn.addEventListener('click', async () => {
-    state.livingMaze = !state.livingMaze;
-    await startMazeGame({ regenerate: false, playFlyover: false });
-    showToast(
-      state.livingMaze ? 'Living Maze enabled (shifts every 5 steps)' : 'Living Maze disabled',
-      2200
-    );
-  });
-
-  graphicsToggleBtn.addEventListener('click', () => {
-    applyGraphicsPreset(state.graphicsPreset === 'high' ? 'low' : 'high');
-  });
-
-  restartBtn.addEventListener('click', () => {
-    startMazeGame({ regenerate: false, playFlyover: false });
-    showToast('Maze restarted', 1600);
-  });
-
-  playNewMazeBtn.addEventListener('click', () => {
-    startMazeGame({ regenerate: true, playFlyover: true });
-  });
-
-  replayMazeBtn.addEventListener('click', () => {
-    startMazeGame({ regenerate: false, playFlyover: false });
-  });
-
-  // Global game hotkeys (H, C, R)
+  // Global in-game hotkeys (H, C, Escape)
   window.addEventListener('keydown', (e) => {
     const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (screenManager.getCurrentScreen() !== 'game') return;
     if (e.repeat) return;
 
     const k = e.key.toLowerCase();
-    if (k === 'h') {
+    if (k === 'escape') {
+      e.preventDefault();
+      if (appState.state.mode.type === 'play') {
+        setPaused(!isPaused);
+      } else {
+        screenManager.goTo('mode');
+      }
+    } else if (!isPaused && k === 'h') {
       e.preventDefault();
       triggerHint();
-    } else if (k === 'c') {
+    } else if (!isPaused && k === 'c') {
       e.preventDefault();
       playerController.toggleCameraMode();
-    } else if (k === 'r') {
-      e.preventDefault();
-      startMazeGame({ regenerate: false, playFlyover: false });
-      showToast('Maze restarted', 1600);
     }
   });
 
@@ -488,14 +552,23 @@ async function boot() {
     const h = Math.max(1, window.innerHeight);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    applyGraphicsPreset(state.graphicsPreset);
+    applyGraphicsPreset(appState.state.graphicsPreset);
     minimap.markDirty();
   });
 
-  // Boot initial world, hero, and 10x10 MEDIUM session with Intro Flyover
-  applyGraphicsPreset('high');
-  await selectHero('knight');
-  await startMazeGame({ regenerate: true, playFlyover: true });
+  // Boot single WebGLRenderer, Showcase Stage, saved Hero, and Main Menu
+  applyGraphicsPreset(appState.state.graphicsPreset);
+  stageController.applyBiome(appState.state.world);
+  await selectHero(appState.state.hero.modelId, { flourish: false });
+
+  try {
+    const initialMaze = await api.getMaze();
+    appState.setCurrentMaze(initialMaze);
+  } catch {
+    // Will fetch or generate when entering Setup
+  }
+
+  await screenManager.goTo('menu', { force: true });
   characterManager.preloadAll().catch(() => {});
 
   // Read-only debug hook for automated verification
@@ -503,19 +576,23 @@ async function boot() {
     getState: () => {
       const wp = playerController.getWorldPosition();
       return {
-        biome: state.biome,
-        heroId: state.heroId,
-        outfitColor: state.outfitColor,
+        screen: screenManager.getCurrentScreen(),
+        stageMode: stageController.getMode(),
+        stageBehavior: stageController.getBehavior(),
+        turntableYaw: Number(stageController.getTurntableYaw().toFixed(3)),
+        biome: appState.state.world,
+        heroName: appState.state.hero.name,
+        heroId: appState.state.hero.modelId,
+        outfitColor: appState.state.hero.outfitColor,
+        graphicsPreset: appState.state.graphicsPreset,
+        isPaused,
+        mazeConfig: { ...appState.state.mazeConfig },
+        mode: { ...appState.state.mode },
         cameraMode: playerController.getCameraMode(),
         flyoverActive: playerController.isFlyoverActive(),
-        graphicsPreset: state.graphicsPreset,
-        fogOfWar: state.fogOfWar,
-        livingMaze: state.livingMaze,
-        rows: state.rows,
-        cols: state.cols,
-        difficulty: state.difficulty,
         activeHint,
         session: currentSession ? {
+          playerName: currentSession.playerName,
           playerPos: currentSession.playerPos,
           steps: currentSession.steps,
           optimalSteps: currentSession.optimalSteps,
@@ -540,7 +617,7 @@ async function boot() {
     }
   };
 
-  // Main render loop
+  // Main render loop (single WebGLRenderer across all screens)
   let prevTime = performance.now();
   let fpsAccum = 0;
   let fpsFrames = 0;
@@ -554,36 +631,51 @@ async function boot() {
     prevTime = now;
     const elapsed = now / 1000;
 
-    playerController.update(dt);
-    mazeRenderer.update(dt, elapsed);
-    biomeManager.updateParticles(dt, elapsed);
+    if (stageController.getMode() === 'maze') {
+      if (!isPaused) {
+        stageController.update(dt, elapsed);
+      } else {
+        // Keep ambient maze atmosphere subtle without advancing player movement/timer
+        mazeRenderer.update(0, elapsed);
+      }
 
-    const wp = playerController.getWorldPosition();
-    const yaw = playerController.getFacingYaw();
-    if (
-      Math.abs(wp.x - lastMinimapX) > 0.005 ||
-      Math.abs(wp.z - lastMinimapZ) > 0.005 ||
-      Math.abs(yaw - lastMinimapYaw) > 0.005
-    ) {
-      lastMinimapX = wp.x;
-      lastMinimapZ = wp.z;
-      lastMinimapYaw = yaw;
-      minimap.updateState({
-        yaw,
-        playerCellFloat: {
-          row: wp.z / CELL_SIZE - 0.5,
-          col: wp.x / CELL_SIZE - 0.5
+      if (appState.state.mode.type === 'play') {
+        const wp = playerController.getWorldPosition();
+        const yaw = playerController.getFacingYaw();
+        if (
+          Math.abs(wp.x - lastMinimapX) > 0.005 ||
+          Math.abs(wp.z - lastMinimapZ) > 0.005 ||
+          Math.abs(yaw - lastMinimapYaw) > 0.005
+        ) {
+          lastMinimapX = wp.x;
+          lastMinimapZ = wp.z;
+          lastMinimapYaw = yaw;
+          minimap.updateState({
+            yaw,
+            playerCellFloat: {
+              row: wp.z / CELL_SIZE - 0.5,
+              col: wp.x / CELL_SIZE - 0.5
+            }
+          });
         }
-      });
-    }
-    minimap.render(elapsed);
+        minimap.render(elapsed);
 
-    if (currentSession && !currentSession.completed) {
-      timerReadout.textContent = formatTimer((now - sessionStartMs) / 1000);
+        if (
+          screenManager.getCurrentScreen() === 'game' &&
+          !isPaused &&
+          currentSession &&
+          !currentSession.completed
+        ) {
+          activePlayMs += dt * 1000;
+          timerReadout.textContent = formatTimer(activePlayMs / 1000);
+        }
+      }
+    } else {
+      stageController.update(dt, elapsed);
     }
 
     renderer.info.reset();
-    if (state.graphicsPreset === 'high') {
+    if (appState.state.graphicsPreset === 'high') {
       composer.render();
     } else {
       renderer.render(scene, camera);
@@ -595,9 +687,7 @@ async function boot() {
     fpsFrames += 1;
     if (fpsAccum >= 0.25) {
       fpsSmoothed = fpsFrames / fpsAccum;
-      fpsBadge.textContent = `${Math.round(fpsSmoothed)} FPS`;
-      callsReadout.textContent = `${lastDrawCalls}`;
-      trisReadout.textContent = `${lastTriangles.toLocaleString()}`;
+      fpsBadge.textContent = `${Math.round(fpsSmoothed)}`;
       fpsAccum = 0;
       fpsFrames = 0;
     }

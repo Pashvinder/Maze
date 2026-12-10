@@ -10,7 +10,8 @@ export const OUTFIT_SWATCHES = [
   { id: 'emerald', label: 'Emerald', hex: '#149e63' },
   { id: 'cobalt', label: 'Cobalt', hex: '#2f6fed' },
   { id: 'amber', label: 'Amber Gold', hex: '#d98a1e' },
-  { id: 'obsidian', label: 'Charcoal', hex: '#4b5563' }
+  { id: 'obsidian', label: 'Charcoal', hex: '#4b5563' },
+  { id: 'teal', label: 'Glacier Teal', hex: '#128f9e' }
 ];
 
 const TARGET_HERO_HEIGHT = 1.65;
