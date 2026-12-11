@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clearGroupChildren } from './character.js';
 import { CELL_SIZE } from './mazeRenderer.js';
 
 function computeYaw(fromCell, toCell) {
@@ -133,6 +134,7 @@ export function createPlaybackController({
       optimalGhostRing.mat.dispose();
       optimalGhostRing = null;
     }
+    clearGroupChildren(replayGroup);
     replayGroup.visible = false;
   }
 

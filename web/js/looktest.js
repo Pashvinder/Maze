@@ -6,7 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 import { createBiomeManager } from './engine/biomes.js';
-import { createCharacterManager, OUTFIT_SWATCHES } from './engine/character.js';
+import { createCharacterManager, OUTFIT_SWATCHES, clearGroupChildren } from './engine/character.js';
 import { createShowcaseCorridor } from './engine/sceneBuilder.js';
 
 const HERO_RADIUS = 0.42;
@@ -168,6 +168,9 @@ async function boot() {
   heroGroup.position.copy(corridor.startPosition);
   scene.add(heroGroup);
 
+  const heroAnchor = new THREE.Group();
+  heroGroup.add(heroAnchor);
+
   const heroTorchLight = new THREE.PointLight(0xff9b48, 0, 9.5, 1.55);
   heroTorchLight.position.set(0, 1.65, 0.45);
   heroGroup.add(heroTorchLight);
@@ -187,7 +190,7 @@ async function boot() {
   };
 
   let activeHero = null;
-  let heroLoadToken = 0;
+  let loadRequestId = 0;
 
   // Initialize curated color swatches UI
   swatchRow.innerHTML = '';
@@ -209,22 +212,22 @@ async function boot() {
   }
 
   async function selectHero(heroId) {
-    const token = ++heroLoadToken;
+    const reqId = ++loadRequestId;
     statusBadge.textContent = `Loading ${heroId}...`;
     const nextHero = await characterManager.createHero(heroId, state.outfitColor);
-    if (token !== heroLoadToken) {
+    if (reqId !== loadRequestId) {
       nextHero.dispose();
       return;
     }
 
+    clearGroupChildren(heroAnchor);
     if (activeHero) {
-      heroGroup.remove(activeHero.root);
       activeHero.dispose();
     }
 
     activeHero = nextHero;
     activeHero.root.rotation.y = state.heroFacingYaw;
-    heroGroup.add(activeHero.root);
+    heroAnchor.add(activeHero.root);
     state.heroId = heroId;
 
     const targetAnim = state.manualAnimOverride || (state.reachedPortal ? 'victory' : 'idle');
@@ -415,6 +418,7 @@ async function boot() {
     getState: () => ({
       biome: state.biome,
       heroId: state.heroId,
+      heroMeshCount: heroAnchor.children.length,
       outfitColor: state.outfitColor,
       cameraMode: state.cameraMode,
       graphicsPreset: state.graphicsPreset,

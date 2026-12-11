@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clearGroupChildren } from './character.js';
 
 function computeYaw(fromCell, toCell) {
   if (!fromCell || !toCell) return 0;
@@ -119,6 +120,7 @@ export function createRaceController({
     }
     bfsRunner = null;
     dfsRunner = null;
+    clearGroupChildren(raceGroup);
     raceGroup.visible = false;
   }
 

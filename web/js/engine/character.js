@@ -39,6 +39,13 @@ function srgbLuminance(r, g, b) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+export function clearGroupChildren(group) {
+  if (!group) return;
+  while (group.children.length > 0) {
+    group.remove(group.children[0]);
+  }
+}
+
 /**
  * Creates a character loader & controller manager backed by web/assets/manifest.json.
  */
@@ -332,19 +339,32 @@ export function createCharacterManager({ manifest }) {
       setOutfitColor(initialColorHex);
     }
 
+    let disposed = false;
+
     function update(dt) {
+      if (disposed) return;
       mixer.update(dt);
     }
 
     function dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (const action of Object.values(actions)) {
+        action.stop();
+      }
       mixer.stopAllAction();
       mixer.uncacheRoot(modelRoot);
+      if (container.parent) {
+        container.parent.remove(container);
+      }
       if (outfitTexture) {
         outfitTexture.dispose();
+        outfitTexture = null;
       }
       for (const mat of instanceMaterials) {
         mat.dispose();
       }
+      instanceMaterials.clear();
     }
 
     return {

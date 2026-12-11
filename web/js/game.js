@@ -191,7 +191,7 @@ async function boot() {
   let activeGameView = 'play'; // 'play' | 'solve' | 'race' | 'replay' | 'compare'
   let activeHero = null;
   let activeHint = null;
-  let heroLoadToken = 0;
+  let loadRequestId = 0;
   let toastTimer = null;
   let activePlayMs = 0;
   let isPaused = false;
@@ -620,20 +620,35 @@ async function boot() {
   }
 
   async function selectHero(heroId, { flourish = false } = {}) {
-    const token = ++heroLoadToken;
+    const reqId = ++loadRequestId;
+    const stageReqId = stageController.beginHeroLoad();
+    const mazeReqId = playerController.beginHeroLoad();
+    appState.setHero({ modelId: heroId });
+
     const nextHero = await characterManager.createHero(heroId, appState.state.hero.outfitColor);
-    if (token !== heroLoadToken) {
+    if (reqId !== loadRequestId || stageReqId !== stageController.getCurrentLoadRequestId()) {
       nextHero.dispose();
       return;
     }
 
-    const oldHero = activeHero;
-    activeHero = nextHero;
-    appState.setHero({ modelId: heroId });
-    stageController.setHero(activeHero, { flourish });
+    const latestColor = appState.state.hero.outfitColor;
+    if (latestColor && nextHero.getOutfitColor() !== latestColor) {
+      nextHero.setOutfitColor(latestColor);
+    }
 
-    if (oldHero) {
+    const oldHero = activeHero;
+    const applied = stageController.setHero(nextHero, { flourish, requestId: stageReqId });
+    if (!applied) {
+      nextHero.dispose();
+      return;
+    }
+
+    activeHero = nextHero;
+    if (oldHero && oldHero !== activeHero) {
       oldHero.dispose();
+    }
+    if (stageController.getMode() === 'maze') {
+      playerController.setHero(activeHero, { requestId: mazeReqId });
     }
   }
 
@@ -1453,6 +1468,11 @@ async function boot() {
         biome: appState.state.world,
         heroName: appState.state.hero.name,
         heroId: appState.state.hero.modelId,
+        activeHeroId: activeHero ? activeHero.id : null,
+        loadRequestId,
+        heroAnchorCount: stageController.getHeroAnchorCount(),
+        mazeHeroCount: playerController.heroGroup.children.length,
+        heroMeshCount: stageController.getHeroAnchorCount() + playerController.heroGroup.children.length,
         outfitColor: appState.state.hero.outfitColor,
         graphicsPreset: appState.state.graphicsPreset,
         soundMuted: soundManager.isMuted(),

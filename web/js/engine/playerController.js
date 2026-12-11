@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clearGroupChildren } from './character.js';
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 const STEP_DURATION = 0.34;
@@ -52,6 +53,7 @@ export function createPlayerController({
   heroGroup.name = 'player-hero-group';
 
   let activeHero = null;
+  let heroLoadRequestId = 0;
   let session = null;
   let sessionEpoch = 0;
   let inputEnabled = true;
@@ -98,11 +100,27 @@ export function createPlayerController({
   const followCamPos = new THREE.Vector3();
   const followLookAt = new THREE.Vector3();
 
-  function setHero(heroInstance) {
-    if (activeHero && activeHero.root.parent === heroGroup) {
-      heroGroup.remove(activeHero.root);
+  function beginHeroLoad() {
+    heroLoadRequestId += 1;
+    return heroLoadRequestId;
+  }
+
+  function setHero(heroInstance, opts = {}) {
+    if (opts && opts.requestId !== undefined && opts.requestId !== heroLoadRequestId) {
+      if (heroInstance && typeof heroInstance.dispose === 'function') {
+        heroInstance.dispose();
+      }
+      return false;
     }
-    activeHero = heroInstance;
+
+    const prevHero = activeHero;
+    clearGroupChildren(heroGroup);
+
+    if (opts && opts.disposePrevious && prevHero && prevHero !== heroInstance && typeof prevHero.dispose === 'function') {
+      prevHero.dispose();
+    }
+
+    activeHero = heroInstance || null;
     if (activeHero) {
       activeHero.root.quaternion.copy(targetQuat);
       heroGroup.add(activeHero.root);
@@ -114,6 +132,7 @@ export function createPlayerController({
         activeHero.play('idle', 0.1, true);
       }
     }
+    return true;
   }
 
   function computeFollowPose(pos, outCam, outLook) {
@@ -762,6 +781,7 @@ export function createPlayerController({
 
   return {
     heroGroup,
+    beginHeroLoad,
     setHero,
     syncSession,
     setPreviewOverview,

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clearGroupChildren } from './character.js';
 
 const PEDESTAL_TOP_Y = 0.48;
 const SHOWCASE_PARTICLE_BOUNDS = {
@@ -420,6 +421,7 @@ export async function createStageController({
   let activeBiomeId = 'dungeon';
   let activeCfg = biomeManager.getConfig('dungeon');
   let activeHero = null;
+  let heroLoadRequestId = 0;
   let flourishTimer = null;
   let flourishToken = 0;
 
@@ -495,8 +497,17 @@ export async function createStageController({
     }
   }
 
+  function beginHeroLoad() {
+    heroLoadRequestId += 1;
+    return heroLoadRequestId;
+  }
+
   function attachHeroToActiveStage() {
-    if (!activeHero) return;
+    clearGroupChildren(heroAnchor);
+    if (!activeHero) {
+      playerController.setHero(null);
+      return;
+    }
     if (stageMode === 'showcase') {
       if (activeHero.root.parent === playerController.heroGroup) {
         playerController.setHero(null);
@@ -505,21 +516,33 @@ export async function createStageController({
       activeHero.root.rotation.set(0, 0, 0);
       heroAnchor.add(activeHero.root);
     } else {
-      if (activeHero.root.parent === heroAnchor) {
-        heroAnchor.remove(activeHero.root);
-      }
       playerController.setHero(activeHero);
     }
   }
 
-  function setHero(heroInstance, { flourish = false } = {}) {
-    activeHero = heroInstance;
+  function setHero(heroInstance, { flourish = false, requestId = null } = {}) {
+    if (requestId !== null && requestId !== heroLoadRequestId) {
+      if (heroInstance && typeof heroInstance.dispose === 'function') {
+        heroInstance.dispose();
+      }
+      return false;
+    }
+
+    const prevHero = activeHero;
     if (flourishTimer) {
       clearTimeout(flourishTimer);
       flourishTimer = null;
     }
     flourishToken++;
 
+    clearGroupChildren(heroAnchor);
+    playerController.setHero(null);
+
+    if (prevHero && prevHero !== heroInstance && typeof prevHero.dispose === 'function') {
+      prevHero.dispose();
+    }
+
+    activeHero = heroInstance || null;
     attachHeroToActiveStage();
 
     if (activeHero && stageMode === 'showcase') {
@@ -536,6 +559,7 @@ export async function createStageController({
         activeHero.play('idle', 0.12, true);
       }
     }
+    return true;
   }
 
   function setMode(nextMode, options = {}) {
@@ -767,7 +791,10 @@ export async function createStageController({
       turntableYaw = yaw;
     },
     applyBiome,
+    beginHeroLoad,
     setHero,
+    getHeroAnchorCount: () => heroAnchor.children.length,
+    getCurrentLoadRequestId: () => heroLoadRequestId,
     update,
     dispose
   };
