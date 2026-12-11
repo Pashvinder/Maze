@@ -220,6 +220,7 @@ export async function createStageController({
 
   const pillarWallMeshes = [];
   const pillarTrimMeshes = [];
+  const pillarCapMeshes = [];
   const sconceLights = [];
   const animatedNodes = [];
 
@@ -242,14 +243,15 @@ export async function createStageController({
     plinth.position.y = 0.13;
     plinth.receiveShadow = true;
 
-    const cap = new THREE.Mesh(pillarCapGeo, biomeManager.getMaterials('dungeon').trimMat);
+    const cap = new THREE.Mesh(pillarCapGeo, biomeManager.getMaterials('dungeon').capMat);
     cap.position.y = 3.43;
     cap.receiveShadow = true;
 
     pGroup.add(body, plinth, cap);
     showcaseGroup.add(pGroup);
     pillarWallMeshes.push(body);
-    pillarTrimMeshes.push(plinth, cap);
+    pillarTrimMeshes.push(plinth);
+    pillarCapMeshes.push(cap);
 
     // Sconce world anchor on front face of each pillar
     const sx = p.x + Math.sin(p.rotY) * 0.46;
@@ -469,6 +471,7 @@ export async function createStageController({
 
     for (const m of pillarWallMeshes) m.material = materials.wallMat;
     for (const m of pillarTrimMeshes) m.material = materials.trimMat;
+    for (const m of pillarCapMeshes) m.material = materials.capMat || materials.trimMat;
 
     biomeProps.dungeon.visible = biomeId === 'dungeon';
     biomeProps.jungle.visible = biomeId === 'jungle';
@@ -686,10 +689,10 @@ export async function createStageController({
     window.addEventListener('pointercancel', onPointerUp);
   }
 
-  function update(dt, elapsed) {
+  function update(dt, elapsed, torchLightMultiplier = 1.0) {
     if (stageMode === 'maze') {
       playerController.update(dt);
-      mazeRenderer.update(dt, elapsed);
+      mazeRenderer.update(dt, elapsed, torchLightMultiplier);
       biomeManager.updateParticles(dt, elapsed);
       return;
     }
@@ -714,7 +717,7 @@ export async function createStageController({
     for (const item of sconceLights) {
       const n = Math.sin(elapsed * 7.2 + item.seed) * 0.11 + Math.sin(elapsed * 13.1 + item.seed * 1.8) * 0.07;
       const mult = activeCfg.id === 'dungeon' ? (1 + n) : (1 + n * 0.45);
-      item.light.intensity = activeCfg.torchIntensity * mult;
+      item.light.intensity = activeCfg.torchIntensity * mult * torchLightMultiplier;
     }
 
     for (const anim of animatedNodes) {

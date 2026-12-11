@@ -7,11 +7,13 @@ export const VALID_WORLDS = ['dungeon', 'jungle', 'ice'];
 export const VALID_HEROES = ['knight', 'ranger', 'mage'];
 export const VALID_DIFFICULTIES = ['EASY', 'MEDIUM', 'HARD'];
 export const VALID_MODES = ['play', 'solve', 'race'];
+export const VALID_TIMES_OF_DAY = ['day', 'night'];
 
 const STORAGE_KEYS = {
   profile: 'mazequest.heroProfile.v1',
   graphics: 'mazequest.graphicsPreset.v1',
-  audio: 'mazequest.audioSettings.v1'
+  audio: 'mazequest.audioSettings.v1',
+  timeOfDay: 'mazequest.timeOfDay.v1'
 };
 
 export const DEFAULT_HERO = {
@@ -95,6 +97,11 @@ function loadSavedGraphicsPreset() {
   return raw === 'low' ? 'low' : 'high';
 }
 
+function loadSavedTimeOfDay() {
+  const raw = readStorage(STORAGE_KEYS.timeOfDay);
+  return raw === 'night' ? 'night' : 'day';
+}
+
 function loadSavedAudio() {
   const raw = readStorage(STORAGE_KEYS.audio);
   if (!raw) {
@@ -122,6 +129,10 @@ function saveHero(hero) {
 
 function saveGraphicsPreset(preset) {
   writeStorage(STORAGE_KEYS.graphics, preset === 'low' ? 'low' : 'high');
+}
+
+function saveTimeOfDay(timeOfDay) {
+  writeStorage(STORAGE_KEYS.timeOfDay, timeOfDay === 'night' ? 'night' : 'day');
 }
 
 function saveAudio(audio) {
@@ -152,6 +163,7 @@ export function createAppState() {
       livingMaze: false
     },
     graphicsPreset: loadSavedGraphicsPreset(),
+    timeOfDay: loadSavedTimeOfDay(),
     audio: loadSavedAudio(),
     lastResult: null
   };
@@ -264,6 +276,17 @@ export function createAppState() {
     return state.graphicsPreset;
   }
 
+  function setTimeOfDay(timeOfDay) {
+    state.timeOfDay = timeOfDay === 'night' ? 'night' : 'day';
+    saveTimeOfDay(state.timeOfDay);
+    notify('timeOfDay');
+    return state.timeOfDay;
+  }
+
+  function toggleTimeOfDay() {
+    return setTimeOfDay(state.timeOfDay === 'night' ? 'day' : 'night');
+  }
+
   function setAudio(partial = {}) {
     const next = { ...state.audio };
     if (partial.muted !== undefined) {
@@ -300,6 +323,8 @@ export function createAppState() {
     setCurrentMaze,
     setMode,
     setGraphicsPreset,
+    setTimeOfDay,
+    toggleTimeOfDay,
     setAudio,
     toggleMuted,
     setLastResult

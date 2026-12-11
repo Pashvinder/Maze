@@ -64,6 +64,7 @@
       </div>
 
       <div class="topbar-actions">
+        <button id="timeHudBtn" type="button" class="hud-btn time-toggle-btn" title="Toggle Day / Night (T)">Sky: Day</button>
         <button id="soundHudBtn" type="button" class="hud-btn sound-toggle-btn" data-sound-custom="true" title="Toggle Sound (M)">Sound: On</button>
         <button id="controlsHudBtn" type="button" class="hud-btn" title="Controls Guide (?)">Controls (?)</button>
         <button id="hintBtn" type="button" class="hud-btn" data-sound-custom="true">Hint (H)</button>
@@ -260,6 +261,7 @@
           <button id="pauseResumeBtn" type="button" class="btn btn-primary">Resume (Esc)</button>
           <button id="pauseRestartBtn" type="button" class="btn">Restart Same Maze</button>
           <button id="pauseGraphicsBtn" type="button" class="btn">Graphics: High</button>
+          <button id="pauseTimeBtn" type="button" class="btn time-toggle-btn" title="Toggle Day / Night (T)">Sky: Day</button>
           <button id="pauseSoundBtn" type="button" class="btn sound-toggle-btn" data-sound-custom="true" title="Toggle Sound (M)">Sound: On</button>
           <button id="pauseControlsBtn" type="button" class="btn">Controls (?)</button>
           <button id="pauseModeBtn" type="button" class="btn">Change Mode</button>
@@ -275,6 +277,8 @@
       <span>H: Hint</span>
       <span class="sep">|</span>
       <span>C: Camera</span>
+      <span class="sep">|</span>
+      <span>T: Day/Night</span>
       <span class="sep">|</span>
       <span>M: Mute</span>
       <span class="sep">|</span>
@@ -314,6 +318,10 @@
         <div class="controls-row">
           <span class="controls-keys"><kbd class="keycap">C</kbd></span>
           <span class="controls-desc">Toggle Follow / Overview Camera</span>
+        </div>
+        <div class="controls-row">
+          <span class="controls-keys"><kbd class="keycap">T</kbd></span>
+          <span class="controls-desc">Toggle Day / Night Sky</span>
         </div>
         <div class="controls-row">
           <span class="controls-keys"><kbd class="keycap">Space</kbd></span>

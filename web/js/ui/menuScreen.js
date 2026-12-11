@@ -1,5 +1,6 @@
 import { VALID_WORLDS, getLocalDateString } from '../state.js';
 import { updateSoundToggleButton } from './soundToggle.js';
+import { updateTimeToggleButton } from './timeToggle.js';
 
 const WORLD_LABELS = {
   dungeon: 'Dungeon',
@@ -17,6 +18,7 @@ export function createMenuScreen({
   api,
   onSelectWorld,
   onToggleGraphics,
+  onToggleTimeOfDay,
   onToggleSound,
   onOpenControls,
   showToast
@@ -47,6 +49,7 @@ export function createMenuScreen({
           <div class="utility-row">
             <div class="utility-toggles">
               <button id="menuGraphicsBtn" type="button" class="btn btn-sm">Graphics: High</button>
+              <button id="menuTimeBtn" type="button" class="btn btn-sm time-toggle-btn" title="Toggle Day / Night (T)">Sky: Day</button>
               <button id="menuSoundBtn" type="button" class="btn btn-sm sound-toggle-btn" data-sound-custom="true" title="Toggle Sound (M)">Sound: On</button>
               <button id="menuControlsBtn" type="button" class="btn btn-sm" title="Controls Guide (?)">Controls (?)</button>
             </div>
@@ -65,18 +68,20 @@ export function createMenuScreen({
   const dailyBtn = container.querySelector('#menuDailyBtn');
   const statsBtn = container.querySelector('#menuStatsBtn');
   const graphicsBtn = container.querySelector('#menuGraphicsBtn');
+  const timeBtn = container.querySelector('#menuTimeBtn');
   const soundBtn = container.querySelector('#menuSoundBtn');
   const controlsBtn = container.querySelector('#menuControlsBtn');
   const worldBtns = Array.from(container.querySelectorAll('[data-menu-world]'));
   let isBusy = false;
 
   function sync() {
-    const { world, graphicsPreset, audio } = appState.state;
+    const { world, graphicsPreset, timeOfDay, audio } = appState.state;
     worldBtns.forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.menuWorld === world);
     });
     graphicsBtn.textContent = `Graphics: ${graphicsPreset === 'high' ? 'High' : 'Low'}`;
     graphicsBtn.classList.toggle('is-active', graphicsPreset === 'high');
+    updateTimeToggleButton(timeBtn, timeOfDay);
     updateSoundToggleButton(soundBtn, Boolean(audio?.muted));
     startBtn.disabled = isBusy;
     dailyBtn.disabled = isBusy;
@@ -123,6 +128,13 @@ export function createMenuScreen({
 
   graphicsBtn.addEventListener('click', () => {
     onToggleGraphics();
+    sync();
+  });
+
+  timeBtn.addEventListener('click', () => {
+    if (onToggleTimeOfDay) {
+      onToggleTimeOfDay();
+    }
     sync();
   });
 

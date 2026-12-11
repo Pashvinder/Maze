@@ -8,6 +8,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createBiomeManager } from './engine/biomes.js';
 import { createCharacterManager, OUTFIT_SWATCHES, clearGroupChildren } from './engine/character.js';
 import { createShowcaseCorridor } from './engine/sceneBuilder.js';
+import { createSkyEnvironment } from './engine/skyEnvironment.js';
 
 const HERO_RADIUS = 0.42;
 const HERO_MOVE_SPEED = 5.4;
@@ -160,6 +161,7 @@ async function boot() {
   composer.addPass(outputPass);
 
   const biomeManager = createBiomeManager({ renderer, scene, manifest });
+  const skyEnvironment = createSkyEnvironment({ scene, biomeManager });
   const characterManager = createCharacterManager({ manifest });
   const corridor = await createShowcaseCorridor({ scene, manifest, biomeManager });
 
@@ -521,6 +523,13 @@ async function boot() {
     // Update corridor lights, portal vortex, and ambient particles
     corridor.update(dt, elapsed);
     biomeManager.updateParticles(dt, elapsed);
+    skyEnvironment.update(dt, elapsed, {
+      biomeId: state.biome,
+      timeOfDay: 'day',
+      camera,
+      focusPos: heroGroup.position,
+      graphicsPreset: state.graphicsPreset
+    });
 
     // Camera update
     if (state.cameraMode === 'inspect') {

@@ -153,8 +153,8 @@ export function buildMazeArchitecture({ grid, materials, cellSize = CELL_SIZE, w
 
   // 4. Top stone cornice / trim cap
   const capHeight = 0.18;
-  const capGeo = new THREE.BoxGeometry(cellSize + 0.14, capHeight, cellSize + 0.14);
-  const capMesh = new THREE.InstancedMesh(capGeo, materials.trimMat, wallCoords.length);
+  const capGeo = new THREE.BoxGeometry(cellSize + 0.12, capHeight, cellSize + 0.12);
+  const capMesh = new THREE.InstancedMesh(capGeo, materials.capMat || materials.trimMat, wallCoords.length);
   capMesh.castShadow = true;
   capMesh.receiveShadow = true;
 
@@ -205,7 +205,7 @@ export function buildMazeArchitecture({ grid, materials, cellSize = CELL_SIZE, w
       floorMesh.material = nextMaterials.floorMat;
       wallMesh.material = nextMaterials.wallMat;
       plinthMesh.material = nextMaterials.trimMat;
-      capMesh.material = nextMaterials.trimMat;
+      capMesh.material = nextMaterials.capMat || nextMaterials.trimMat;
     },
     dispose() {
       floorGeo.dispose();

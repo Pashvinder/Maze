@@ -15,8 +15,10 @@ import { createPlayerController } from './engine/playerController.js';
 import { createRaceController } from './engine/raceController.js';
 import { createStageController } from './engine/stageMode.js';
 import { createSoundManager } from './engine/soundManager.js';
+import { createSkyEnvironment } from './engine/skyEnvironment.js';
 import { createMinimap } from './ui/minimap.js';
 import { updateSoundToggleButton } from './ui/soundToggle.js';
+import { updateTimeToggleButton } from './ui/timeToggle.js';
 import { createScreenManager } from './ui/screenManager.js';
 import { createMenuScreen } from './ui/menuScreen.js';
 import { createHeroScreen } from './ui/heroScreen.js';
@@ -53,6 +55,7 @@ async function boot() {
   const shiftsReadout = document.getElementById('shiftsReadout');
   const fpsBadge = document.getElementById('fpsBadge');
 
+  const timeHudBtn = document.getElementById('timeHudBtn');
   const soundHudBtn = document.getElementById('soundHudBtn');
   const controlsHudBtn = document.getElementById('controlsHudBtn');
   const hintBtn = document.getElementById('hintBtn');
@@ -112,6 +115,7 @@ async function boot() {
   const pauseResumeBtn = document.getElementById('pauseResumeBtn');
   const pauseRestartBtn = document.getElementById('pauseRestartBtn');
   const pauseGraphicsBtn = document.getElementById('pauseGraphicsBtn');
+  const pauseTimeBtn = document.getElementById('pauseTimeBtn');
   const pauseSoundBtn = document.getElementById('pauseSoundBtn');
   const pauseControlsBtn = document.getElementById('pauseControlsBtn');
   const pauseModeBtn = document.getElementById('pauseModeBtn');
@@ -179,6 +183,7 @@ async function boot() {
   composer.addPass(outputPass);
 
   const biomeManager = createBiomeManager({ renderer, scene, manifest });
+  const skyEnvironment = createSkyEnvironment({ scene, biomeManager });
   const characterManager = createCharacterManager({ manifest });
   const mazeRenderer = await createMazeRenderer({ scene, manifest, biomeManager });
   const pathVisualizer = createPathVisualizer({
@@ -665,6 +670,22 @@ async function boot() {
     updateSoundToggleButton(pauseSoundBtn, muted);
   }
 
+  function syncTimeControls() {
+    const timeOfDay = appState.state.timeOfDay || 'day';
+    biomeManager.setTimeOfDay(timeOfDay);
+    updateTimeToggleButton(timeHudBtn, timeOfDay);
+    updateTimeToggleButton(pauseTimeBtn, timeOfDay);
+    menuScreen.sync();
+  }
+
+  function toggleTimeOfDay({ showFeedback = false } = {}) {
+    const nextTime = appState.toggleTimeOfDay();
+    syncTimeControls();
+    if (showFeedback) {
+      showToast(`Sky: ${nextTime === 'night' ? 'Night' : 'Day'}`, 1400);
+    }
+  }
+
   function syncBiomeAmbience() {
     const inActiveGame = isOnGameScreen &&
       !isPaused &&
@@ -686,6 +707,14 @@ async function boot() {
   function selectWorld(worldId) {
     const updated = appState.setWorld(worldId);
     stageController.applyBiome(updated);
+    skyEnvironment.update(0.016, performance.now() / 1000, {
+      biomeId: updated,
+      timeOfDay: appState.state.timeOfDay,
+      camera,
+      focusPos: getSkyFocusPos(),
+      graphicsPreset: appState.state.graphicsPreset,
+      snap: true
+    });
     updateHudTelemetry();
     syncBiomeAmbience();
   }
@@ -1074,6 +1103,18 @@ async function boot() {
     }
   }
 
+  const skyFocusVec = new THREE.Vector3();
+  function getSkyFocusPos() {
+    if (stageController && stageController.getMode() === 'maze') {
+      if (playerController.getCameraMode() === 'overview') {
+        const m = mazeRenderer.getMazeMetrics();
+        return skyFocusVec.set(m.centerX || 0, 0, m.centerZ || 0);
+      }
+      return playerController.getWorldPosition();
+    }
+    return skyFocusVec.set(0, 0, 0);
+  }
+
   // Instantiate screen controllers
   const menuScreen = createMenuScreen({
     container: screenMenuEl,
@@ -1082,6 +1123,7 @@ async function boot() {
     api,
     onSelectWorld: selectWorld,
     onToggleGraphics: () => applyGraphicsPreset(appState.state.graphicsPreset === 'high' ? 'low' : 'high'),
+    onToggleTimeOfDay: () => toggleTimeOfDay(),
     onToggleSound: () => toggleSoundMuted(),
     onOpenControls: () => setControlsOpen(true),
     showToast
@@ -1241,6 +1283,7 @@ async function boot() {
   });
 
   // Screen 4 HUD & Pause controls
+  timeHudBtn.addEventListener('click', () => toggleTimeOfDay());
   soundHudBtn.addEventListener('click', () => toggleSoundMuted());
   controlsHudBtn.addEventListener('click', () => setControlsOpen(!isControlsOpen));
   hintBtn.addEventListener('click', triggerHint);
@@ -1355,6 +1398,7 @@ async function boot() {
   pauseGraphicsBtn.addEventListener('click', () => {
     applyGraphicsPreset(appState.state.graphicsPreset === 'high' ? 'low' : 'high');
   });
+  pauseTimeBtn.addEventListener('click', () => toggleTimeOfDay());
   pauseSoundBtn.addEventListener('click', () => toggleSoundMuted());
   pauseControlsBtn.addEventListener('click', () => setControlsOpen(true));
   pauseModeBtn.addEventListener('click', () => {
@@ -1390,6 +1434,11 @@ async function boot() {
     if (k === 'm') {
       e.preventDefault();
       toggleSoundMuted({ showFeedback: true });
+      return;
+    }
+    if (k === 't') {
+      e.preventDefault();
+      toggleTimeOfDay({ showFeedback: true });
       return;
     }
     if (k === 'escape' && isControlsOpen) {
@@ -1439,11 +1488,22 @@ async function boot() {
   appState.subscribe((_, topic) => {
     if (topic === 'audio') {
       syncSoundControls();
+    } else if (topic === 'timeOfDay') {
+      syncTimeControls();
     }
   });
   syncSoundControls();
+  syncTimeControls();
   applyGraphicsPreset(appState.state.graphicsPreset);
   stageController.applyBiome(appState.state.world);
+  skyEnvironment.update(0.016, 0, {
+    biomeId: appState.state.world,
+    timeOfDay: appState.state.timeOfDay,
+    camera,
+    focusPos: getSkyFocusPos(),
+    graphicsPreset: appState.state.graphicsPreset,
+    snap: true
+  });
   await selectHero(appState.state.hero.modelId, { flourish: false });
 
   try {
@@ -1475,6 +1535,9 @@ async function boot() {
         heroMeshCount: stageController.getHeroAnchorCount() + playerController.heroGroup.children.length,
         outfitColor: appState.state.hero.outfitColor,
         graphicsPreset: appState.state.graphicsPreset,
+        timeOfDay: appState.state.timeOfDay,
+        wallCapHasTexture: mazeRenderer.hasTexturedWallCaps(),
+        sky: skyEnvironment.getDebugInfo(),
         soundMuted: soundManager.isMuted(),
         soundVolume: soundManager.getVolume(),
         soundUnlocked: soundManager.isUnlocked(),
@@ -1534,10 +1597,11 @@ async function boot() {
     const dt = Math.min(0.05, Math.max(0.0001, (now - prevTime) / 1000));
     prevTime = now;
     const elapsed = now / 1000;
+    const torchLightMult = skyEnvironment.getTorchMultiplier();
 
     if (stageController.getMode() === 'maze') {
       if (!isPaused) {
-        stageController.update(dt, elapsed);
+        stageController.update(dt, elapsed, torchLightMult);
         if (activeGameView === 'solve' || activeGameView === 'replay') {
           playbackController.update(dt, elapsed);
         } else if (activeGameView === 'race') {
@@ -1545,7 +1609,7 @@ async function boot() {
         }
       } else {
         // Keep ambient maze atmosphere subtle without advancing player movement/timer
-        mazeRenderer.update(0, elapsed);
+        mazeRenderer.update(0, elapsed, torchLightMult);
       }
       pathVisualizer.update(dt);
 
@@ -1583,8 +1647,16 @@ async function boot() {
         minimap.render(elapsed);
       }
     } else {
-      stageController.update(dt, elapsed);
+      stageController.update(dt, elapsed, torchLightMult);
     }
+
+    skyEnvironment.update(dt, elapsed, {
+      biomeId: appState.state.world,
+      timeOfDay: appState.state.timeOfDay,
+      camera,
+      focusPos: getSkyFocusPos(),
+      graphicsPreset: appState.state.graphicsPreset
+    });
 
     renderer.info.reset();
     if (appState.state.graphicsPreset === 'high') {

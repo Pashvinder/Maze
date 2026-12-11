@@ -28,11 +28,13 @@ export const BIOME_CONFIGS = {
     portalColor: 0xffb347,
     portalCoreColor: 0xfff0c2,
     runeColor: 0xe6953a,
-    trimColor: 0x3b3d42,
+    trimColor: 0x5c6068,
+    capTint: 0xc2beb8,
     wallTint: 0xdad5ce,
     floorTint: 0xc5c2be,
     wallNormalScale: 1.15,
     floorNormalScale: 1.0,
+    capNormalScale: 1.15,
     particleMode: 'rise',
     particleColor: 0xff9c45,
     particleSize: 0.09,
@@ -61,11 +63,13 @@ export const BIOME_CONFIGS = {
     portalColor: 0x3cf598,
     portalCoreColor: 0xd9ffec,
     runeColor: 0x58e694,
-    trimColor: 0x354434,
+    trimColor: 0x4b5c49,
+    capTint: 0xbfd0b6,
     wallTint: 0xd2dfd0,
     floorTint: 0xd8dfd0,
     wallNormalScale: 1.2,
     floorNormalScale: 1.05,
+    capNormalScale: 1.2,
     particleMode: 'float',
     particleColor: 0xb6ff66,
     particleSize: 0.11,
@@ -94,11 +98,13 @@ export const BIOME_CONFIGS = {
     portalColor: 0x4dd7ff,
     portalCoreColor: 0xe3f9ff,
     runeColor: 0x6ce2ff,
-    trimColor: 0x48627a,
+    trimColor: 0x627c96,
+    capTint: 0xdaf0ff,
     wallTint: 0xe2f2ff,
     floorTint: 0xdcebf7,
     wallNormalScale: 1.1,
     floorNormalScale: 0.85,
+    capNormalScale: 1.05,
     particleMode: 'fall',
     particleColor: 0xe6f6ff,
     particleSize: 0.095,
@@ -202,6 +208,7 @@ export function createBiomeManager({ renderer, scene, manifest }) {
   let fogOfWarEnabled = false;
   let graphicsPreset = 'high';
   let largeMazeShadow = false;
+  let timeOfDay = 'day';
 
   function loadTex(url, isColor, repeatX, repeatY) {
     const cleanUrl = url.startsWith('/') ? `.${url}` : url;
@@ -254,12 +261,33 @@ export function createBiomeManager({ renderer, scene, manifest }) {
 
     const trimMat = new THREE.MeshStandardMaterial({
       color: cfg.trimColor,
-      roughness: biomeId === 'ice' ? 0.48 : 0.82,
-      metalness: biomeId === 'ice' ? 0.12 : 0.06,
+      map: wallMap,
+      normalMap: wallNormal,
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      roughnessMap: wallRoughness,
+      roughness: biomeId === 'ice' ? 0.50 : 0.84,
+      metalness: biomeId === 'ice' ? 0.10 : 0.05,
       envMapIntensity: cfg.envIntensity
     });
 
-    const bundle = { wallMat, floorMat, trimMat };
+    // Dedicated PBR-textured wall top capstone material (carved stone slabs / mossy cobble / glacier ice)
+    const useFloorForCap = biomeId === 'dungeon' || biomeId === 'jungle';
+    const capMap = useFloorForCap ? floorMap : wallMap;
+    const capNormal = useFloorForCap ? floorNormal : wallNormal;
+    const capRoughness = useFloorForCap ? floorRoughness : wallRoughness;
+
+    const capMat = new THREE.MeshStandardMaterial({
+      color: cfg.capTint,
+      map: capMap,
+      normalMap: capNormal,
+      normalScale: new THREE.Vector2(cfg.capNormalScale, cfg.capNormalScale),
+      roughnessMap: capRoughness,
+      roughness: biomeId === 'ice' ? 0.42 : 0.86,
+      metalness: biomeId === 'ice' ? 0.08 : 0.03,
+      envMapIntensity: cfg.envIntensity * 1.05
+    });
+
+    const bundle = { wallMat, floorMat, trimMat, capMat };
     materialCache.set(biomeId, bundle);
     return bundle;
   }
@@ -398,6 +426,7 @@ export function createBiomeManager({ renderer, scene, manifest }) {
       bundle.wallMat.dispose();
       bundle.floorMat.dispose();
       bundle.trimMat.dispose();
+      if (bundle.capMat) bundle.capMat.dispose();
     }
     if (dirLight.shadow.map) {
       dirLight.shadow.map.dispose();
@@ -408,8 +437,15 @@ export function createBiomeManager({ renderer, scene, manifest }) {
     getMaterials,
     getConfig: (id = activeBiomeId) => BIOME_CONFIGS[id],
     getDirLight: () => dirLight,
+    getHemiLight: () => hemiLight,
     setBiome,
     setFogOfWar,
+    isFogOfWar: () => fogOfWarEnabled,
+    setTimeOfDay: (mode) => {
+      timeOfDay = mode === 'night' ? 'night' : 'day';
+    },
+    getTimeOfDay: () => timeOfDay,
+    getGraphicsPreset: () => graphicsPreset,
     setGraphicsPreset,
     setLargeMazeShadow,
     setParticleBounds,

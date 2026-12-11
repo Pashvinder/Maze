@@ -5,9 +5,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 export const CELL_SIZE = 3.0;
 export const WALL_HEIGHT = 3.0;
 
-const BODY_HEIGHT = WALL_HEIGHT - 0.14;
+const BODY_HEIGHT = WALL_HEIGHT - 0.16;
 const PLINTH_HEIGHT = 0.22;
-const CAP_HEIGHT = 0.18;
+const LIP_HEIGHT = 0.09;
+const CAP_HEIGHT = 0.14;
 const TORCH_POOL_SIZE = 5;
 const MAX_TORCH_INSTANCES = 180;
 const MIN_TORCH_SPACING = CELL_SIZE * 1.55;
@@ -313,6 +314,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
   let floorClonedTextures = [];
   let wallGeo = null;
   let trimGeo = null;
+  let capGeo = null;
 
   let floorMesh = null;
   let fogMaskGeo = null;
@@ -322,6 +324,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
   let fogMaskData = new Uint8Array(0);
   let wallMesh = null;
   let trimMesh = null;
+  let capMesh = null;
   let torchMesh = null;
   let flameMesh = null;
 
@@ -424,6 +427,13 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
       trimMesh = null;
       trimGeo = null;
     }
+    if (capMesh) {
+      archGroup.remove(capMesh);
+      capMesh.dispose();
+      capGeo.dispose();
+      capMesh = null;
+      capGeo = null;
+    }
     if (torchMesh) {
       propsGroup.remove(torchMesh);
       torchMesh.dispose();
@@ -447,6 +457,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
       dummy.updateMatrix();
       wallMesh.setMatrixAt(slotIndex, dummy.matrix);
       trimMesh.setMatrixAt(slotIndex, dummy.matrix);
+      if (capMesh) capMesh.setMatrixAt(slotIndex, dummy.matrix);
       return;
     }
 
@@ -460,6 +471,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
     dummy.position.set(cx, yOffset, cz);
     dummy.updateMatrix();
     trimMesh.setMatrixAt(slotIndex, dummy.matrix);
+    if (capMesh) capMesh.setMatrixAt(slotIndex, dummy.matrix);
   }
 
   function isWallOrOut(r, c) {
@@ -732,16 +744,23 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
 
     const plinthGeo = new THREE.BoxGeometry(CELL_SIZE + 0.08, PLINTH_HEIGHT, CELL_SIZE + 0.08);
     plinthGeo.translate(0, PLINTH_HEIGHT * 0.5 + 0.002, 0);
-    const capGeo = new THREE.BoxGeometry(CELL_SIZE + 0.14, CAP_HEIGHT, CELL_SIZE + 0.14);
-    capGeo.translate(0, WALL_HEIGHT - CAP_HEIGHT * 0.5 + 0.04, 0);
-    trimGeo = mergeGeometries([plinthGeo, capGeo], false);
+    const lipGeo = new THREE.BoxGeometry(CELL_SIZE + 0.14, LIP_HEIGHT, CELL_SIZE + 0.14);
+    lipGeo.translate(0, 2.865, 0);
+    trimGeo = mergeGeometries([plinthGeo, lipGeo], false);
     plinthGeo.dispose();
-    capGeo.dispose();
+    lipGeo.dispose();
 
     trimMesh = new THREE.InstancedMesh(trimGeo, materials.trimMat, totalWallCapacity);
     trimMesh.castShadow = false;
     trimMesh.receiveShadow = true;
     trimMesh.frustumCulled = false;
+
+    capGeo = new THREE.BoxGeometry(CELL_SIZE + 0.08, CAP_HEIGHT, CELL_SIZE + 0.08);
+    capGeo.translate(0, 2.91 + CAP_HEIGHT * 0.5, 0);
+    capMesh = new THREE.InstancedMesh(capGeo, materials.capMat, totalWallCapacity);
+    capMesh.castShadow = false;
+    capMesh.receiveShadow = true;
+    capMesh.frustumCulled = false;
 
     interiorCellVis = new Float32Array(interiorCount);
     perimeterCellVis = new Float32Array(perimeterCount);
@@ -758,6 +777,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
       perimeterCellVis[i] = 1.0;
       wallMesh.setColorAt(i, tempColor);
       trimMesh.setColorAt(i, tempColor);
+      capMesh.setColorAt(i, tempColor);
     }
 
     for (let r = 0; r < rows; r++) {
@@ -773,15 +793,18 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
         interiorCellVis[idx] = 1.0;
         wallMesh.setColorAt(slot, tempColor);
         trimMesh.setColorAt(slot, tempColor);
+        capMesh.setColorAt(slot, tempColor);
       }
     }
 
     wallMesh.instanceMatrix.needsUpdate = true;
     trimMesh.instanceMatrix.needsUpdate = true;
+    capMesh.instanceMatrix.needsUpdate = true;
     if (wallMesh.instanceColor) wallMesh.instanceColor.needsUpdate = true;
     if (trimMesh.instanceColor) trimMesh.instanceColor.needsUpdate = true;
+    if (capMesh.instanceColor) capMesh.instanceColor.needsUpdate = true;
 
-    archGroup.add(floorMesh, fogMaskMesh, wallMesh, trimMesh);
+    archGroup.add(floorMesh, fogMaskMesh, wallMesh, trimMesh, capMesh);
 
     // 3. Instanced wall torches & flame tips (capped cleanly for huge mazes)
     const maxTorches = Math.min(MAX_TORCH_INSTANCES, Math.max(48, Math.ceil(interiorCount * 0.45)));
@@ -887,6 +910,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
     if (added.length > 0 || removed.length > 0) {
       wallMesh.instanceMatrix.needsUpdate = true;
       trimMesh.instanceMatrix.needsUpdate = true;
+      if (capMesh) capMesh.instanceMatrix.needsUpdate = true;
       updatePortalPlacement();
       rebuildTorchMounts();
     }
@@ -904,6 +928,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
     }
     if (wallMesh) wallMesh.material = materials.wallMat;
     if (trimMesh) trimMesh.material = materials.trimMat;
+    if (capMesh) capMesh.material = materials.capMat;
 
     flameMat.color.setHex(config.torchColor);
     runeMat.color.setHex(config.runeColor);
@@ -1137,6 +1162,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
         tempColor.setRGB(next, next, next);
         wallMesh.setColorAt(i, tempColor);
         trimMesh.setColorAt(i, tempColor);
+        if (capMesh) capMesh.setColorAt(i, tempColor);
         wallsChanged = true;
       }
       if (Math.abs(target - next) >= 0.004) anyStillChanging = true;
@@ -1156,6 +1182,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
           const slot = perimeterCount + idx;
           wallMesh.setColorAt(slot, tempColor);
           trimMesh.setColorAt(slot, tempColor);
+          if (capMesh) capMesh.setColorAt(slot, tempColor);
           wallsChanged = true;
 
           if (fogMaskTex) {
@@ -1191,6 +1218,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
     if (wallsChanged) {
       if (wallMesh.instanceColor) wallMesh.instanceColor.needsUpdate = true;
       if (trimMesh.instanceColor) trimMesh.instanceColor.needsUpdate = true;
+      if (capMesh && capMesh.instanceColor) capMesh.instanceColor.needsUpdate = true;
     }
     if (flamesChanged) {
       if (torchMesh.instanceColor) torchMesh.instanceColor.needsUpdate = true;
@@ -1201,7 +1229,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
     fogDirty = anyStillChanging;
   }
 
-  function updateTorchPool(dt, elapsed) {
+  function updateTorchPool(dt, elapsed, torchLightMultiplier = 1.0) {
     if (torchMounts.length === 0) {
       for (let i = 0; i < torchLights.length; i++) {
         torchLights[i].light.intensity = 0;
@@ -1254,7 +1282,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
         const flicker = Math.sin(elapsed * 7.5 + poolItem.seed) * 0.11 +
           Math.sin(elapsed * 13.7 + poolItem.seed * 1.9) * 0.07;
         const mult = activeCfg.id === 'dungeon' ? (1 + flicker) : (1 + flicker * 0.45);
-        const targetInt = activeCfg.torchIntensity * mult * rangeFade * fogMult;
+        const targetInt = activeCfg.torchIntensity * mult * rangeFade * fogMult * torchLightMultiplier;
 
         poolItem.light.position.set(m.lightX, m.lightY, m.lightZ);
         poolItem.light.intensity = targetInt;
@@ -1300,11 +1328,12 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
 
     wallMesh.instanceMatrix.needsUpdate = true;
     trimMesh.instanceMatrix.needsUpdate = true;
+    if (capMesh) capMesh.instanceMatrix.needsUpdate = true;
   }
 
-  function update(dt, elapsed) {
+  function update(dt, elapsed, torchLightMultiplier = 1.0) {
     updateWallAnimations(dt);
-    updateTorchPool(dt, elapsed);
+    updateTorchPool(dt, elapsed, torchLightMultiplier);
     updateFogVisuals(dt, elapsed);
     syncShadowFrustum();
 
@@ -1401,6 +1430,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
     getCellCenter,
     getMazeMetrics,
     isWallAt,
+    hasTexturedWallCaps: () => Boolean(capMesh && capMesh.material && capMesh.material.map),
     dispose
   };
 }
