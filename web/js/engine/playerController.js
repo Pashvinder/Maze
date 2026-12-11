@@ -2,11 +2,18 @@ import * as THREE from 'three';
 import { clearGroupChildren } from './character.js';
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
-const STEP_DURATION = 0.34;
-const PREFETCH_THRESHOLD = 0.78;
-const BUMP_DURATION = 0.26;
-const BUMP_COOLDOWN = 0.30;
-const FLYOVER_DURATION = 2.0;
+const STEP_DURATION = 0.32;
+const PREFETCH_THRESHOLD = 0.72;
+const BUMP_DURATION = 0.25;
+const BUMP_COOLDOWN = 0.28;
+const FLYOVER_DURATION = 1.95;
+
+const MIN_PITCH_RAD = THREE.MathUtils.degToRad(18);
+const MAX_PITCH_RAD = THREE.MathUtils.degToRad(68);
+const DEFAULT_PITCH_RAD = THREE.MathUtils.degToRad(44);
+const MIN_FOLLOW_DIST = 5.5;
+const MAX_FOLLOW_DIST = 18.0;
+const DEFAULT_FOLLOW_DIST = 9.6;
 
 const DIR_DELTAS = {
   UP: { dr: -1, dc: 0, dx: 0, dz: -1, yaw: Math.PI },
@@ -15,14 +22,14 @@ const DIR_DELTAS = {
   RIGHT: { dr: 0, dc: 1, dx: 1, dz: 0, yaw: Math.PI / 2 }
 };
 
-function keyToDirection(key) {
+function keyToLocalAxis(key) {
   switch (key) {
     case 'w':
     case 'arrowup':
-      return 'UP';
+      return 'FWD';
     case 's':
     case 'arrowdown':
-      return 'DOWN';
+      return 'BACK';
     case 'a':
     case 'arrowleft':
       return 'LEFT';
@@ -34,13 +41,25 @@ function keyToDirection(key) {
   }
 }
 
+function normalizeAngle(rad) {
+  let a = rad % (Math.PI * 2);
+  if (a > Math.PI) a -= Math.PI * 2;
+  if (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+function angleDiff(from, to) {
+  return normalizeAngle(to - from);
+}
+
 function easeInOutCubic(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 /**
  * Grid-synced player controller managing fluid cell-to-cell walking, 1-step input queue,
- * blocked-wall recoil feedback, intro camera flyover, and Follow / Overview cameras.
+ * mouse camera orbit & scroll zoom, anti-clipping wall pullback, look-ahead & auto-align follow,
+ * camera-relative WASD/Arrow movement, blocked-wall recoil + micro camera shake, and intro flyover.
  */
 export function createPlayerController({
   camera,
@@ -57,6 +76,7 @@ export function createPlayerController({
   let session = null;
   let sessionEpoch = 0;
   let inputEnabled = true;
+  let orbitControlEnabled = true;
   let externalMode = false;
 
   // Logical & visual position state
@@ -75,23 +95,49 @@ export function createPlayerController({
   let stepToCell = { row: 0, col: 0 };
   let activeStepResult = null;
 
-  let queuedDir = null;
-  const heldDirs = [];
+  let queuedLocalAxis = null;
+  const heldLocalKeys = [];
+  let lastMoveLocalAxis = 'FWD';
   let prefetchedPromise = null;
   let prefetchedResult = null;
   let prefetchedDir = null;
 
-  // Blocked wall bump animation
+  // Blocked wall bump animation + micro camera shake
   let bumpTimer = 0;
   let bumpCooldown = 0;
   let bumpDx = 0;
   let bumpDz = 0;
   let bumpDir = null;
+  let shakeTimer = 0;
+  let shakeDx = 0;
+  let shakeDz = 0;
 
-  // Camera state
+  // Camera state (Follow Orbit + Overview Zoom)
   let cameraMode = 'follow'; // 'follow' | 'overview'
   let flyoverActive = false;
   let flyoverT = 0;
+
+  let camYaw = 0;
+  let targetCamYaw = 0;
+  let camPitch = DEFAULT_PITCH_RAD;
+  let targetCamPitch = DEFAULT_PITCH_RAD;
+  let camDist = DEFAULT_FOLLOW_DIST;
+  let targetCamDist = DEFAULT_FOLLOW_DIST;
+  let currentPullDist = DEFAULT_FOLLOW_DIST;
+  let lookAheadX = 0;
+  let lookAheadZ = 0;
+  let manualOrbitCooldown = 0;
+
+  let overviewZoom = 1.0;
+  let targetOverviewZoom = 1.0;
+
+  // Mouse orbit drag state
+  let isDraggingOrbit = false;
+  let orbitPointerId = null;
+  let lastPointerX = 0;
+  let lastPointerY = 0;
+  let dragAccumDist = 0;
+
   const currentLookTarget = new THREE.Vector3();
   const desiredCamPos = new THREE.Vector3();
   const desiredLookAt = new THREE.Vector3();
@@ -99,6 +145,8 @@ export function createPlayerController({
   const overviewLookAt = new THREE.Vector3();
   const followCamPos = new THREE.Vector3();
   const followLookAt = new THREE.Vector3();
+  const probeVec = new THREE.Vector3();
+  const probeDir = new THREE.Vector3();
 
   function beginHeroLoad() {
     heroLoadRequestId += 1;
@@ -127,17 +175,138 @@ export function createPlayerController({
       if (session && session.completed) {
         activeHero.play('victory', 0.1, true);
       } else if (isMoving || waitingChain) {
-        activeHero.play('run', 0.1, true);
+        activeHero.play('run', 0.12, true);
       } else {
-        activeHero.play('idle', 0.1, true);
+        activeHero.play('idle', 0.14, true);
       }
     }
     return true;
   }
 
-  function computeFollowPose(pos, outCam, outLook) {
-    outCam.set(pos.x, 8.6, pos.z + 4.3);
-    outLook.set(pos.x, 0.75, pos.z - 0.55);
+  function resolveCardinalFromCamForward(fx, fz, localAxis) {
+    let fwdDir;
+    let backDir;
+    let leftDir;
+    let rightDir;
+
+    if (Math.abs(fz) >= Math.abs(fx)) {
+      if (fz <= 0) {
+        // Looking North (-Z)
+        fwdDir = 'UP';
+        backDir = 'DOWN';
+        leftDir = 'LEFT';
+        rightDir = 'RIGHT';
+      } else {
+        // Looking South (+Z)
+        fwdDir = 'DOWN';
+        backDir = 'UP';
+        leftDir = 'RIGHT';
+        rightDir = 'LEFT';
+      }
+    } else if (fx >= 0) {
+      // Looking East (+X)
+      fwdDir = 'RIGHT';
+      backDir = 'LEFT';
+      leftDir = 'UP';
+      rightDir = 'DOWN';
+    } else {
+      // Looking West (-X)
+      fwdDir = 'LEFT';
+      backDir = 'RIGHT';
+      leftDir = 'DOWN';
+      rightDir = 'UP';
+    }
+
+    if (localAxis === 'FWD') return fwdDir;
+    if (localAxis === 'BACK') return backDir;
+    if (localAxis === 'LEFT') return leftDir;
+    if (localAxis === 'RIGHT') return rightDir;
+    return null;
+  }
+
+  function resolveDirection(localAxis) {
+    if (!localAxis) return null;
+    // Overview mode stays north-up screen-aligned
+    if (cameraMode === 'overview') {
+      return resolveCardinalFromCamForward(0, -1, localAxis);
+    }
+    // Follow mode projects camera's horizontal forward onto XZ plane
+    const fx = -Math.sin(camYaw);
+    const fz = -Math.cos(camYaw);
+    return resolveCardinalFromCamForward(fx, fz, localAxis);
+  }
+
+  function isPhysicalWallCell(r, c, rows, cols) {
+    if (r < -1 || r > rows || c < -1 || c > cols) return false;
+    return mazeRenderer.isWallAt(r, c);
+  }
+
+  function computeSafeFollowDistance(lookOrigin, rawCamPos, rawDist) {
+    const m = mazeRenderer.getMazeMetrics();
+    const rows = m.rows || 10;
+    const cols = m.cols || 10;
+    const cellSize = m.cellSize || 3.0;
+    const wallTop = (m.wallHeight || 3.0) + 0.22;
+    const margin = 0.34;
+
+    probeDir.subVectors(rawCamPos, lookOrigin);
+    const fullDist = probeDir.length();
+    if (fullDist < 0.05) return rawDist;
+    probeDir.divideScalar(fullDist);
+
+    let safeDist = fullDist;
+    const step = 0.22;
+    for (let d = 0.65; d <= fullDist; d += step) {
+      probeVec.copy(lookOrigin).addScaledVector(probeDir, d);
+      if (probeVec.y > wallTop) continue;
+
+      const rMin = Math.floor((probeVec.z - margin) / cellSize);
+      const rMax = Math.floor((probeVec.z + margin) / cellSize);
+      const cMin = Math.floor((probeVec.x - margin) / cellSize);
+      const cMax = Math.floor((probeVec.x + margin) / cellSize);
+
+      let blocked = false;
+      for (let r = rMin; r <= rMax && !blocked; r++) {
+        for (let c = cMin; c <= cMax; c++) {
+          if (isPhysicalWallCell(r, c, rows, cols)) {
+            blocked = true;
+            break;
+          }
+        }
+      }
+      if (blocked) {
+        safeDist = Math.max(2.4, d - step);
+        break;
+      }
+    }
+    return safeDist;
+  }
+
+  function computeFollowPose(pos, outCam, outLook, dt = 0) {
+    const targetLookX = pos.x + lookAheadX;
+    const targetLookY = 1.05;
+    const targetLookZ = pos.z + lookAheadZ;
+    outLook.set(targetLookX, targetLookY, targetLookZ);
+
+    const horizDist = camDist * Math.cos(camPitch);
+    const vertOffset = camDist * Math.sin(camPitch);
+    const rawCamX = targetLookX + Math.sin(camYaw) * horizDist;
+    const rawCamY = targetLookY + vertOffset;
+    const rawCamZ = targetLookZ + Math.cos(camYaw) * horizDist;
+    outCam.set(rawCamX, rawCamY, rawCamZ);
+
+    const safeDist = computeSafeFollowDistance(outLook, outCam, camDist);
+    if (dt > 0) {
+      const pullAlpha = 1 - Math.exp(-14 * dt);
+      currentPullDist += (safeDist - currentPullDist) * pullAlpha;
+    } else {
+      currentPullDist = safeDist;
+    }
+
+    if (currentPullDist < camDist - 0.02) {
+      probeDir.subVectors(outCam, outLook).normalize();
+      outCam.copy(outLook).addScaledVector(probeDir, currentPullDist);
+    }
   }
 
   function computeOverviewPose(outCam, outLook) {
@@ -146,17 +315,25 @@ export function createPlayerController({
     const tanHalfH = tanHalfV * Math.max(0.5, camera.aspect);
     const distV = (m.depth * 0.58) / tanHalfV;
     const distH = (m.width * 0.58) / tanHalfH;
-    const dist = Math.max(distV, distH, 16);
+    const baseDist = Math.max(distV, distH, 16);
+    const dist = baseDist * overviewZoom;
 
     outCam.set(m.centerX, dist * 0.96, m.centerZ + dist * 0.22);
     outLook.set(m.centerX, 0, m.centerZ);
   }
 
   function snapCameraToCurrentMode() {
+    camYaw = targetCamYaw;
+    camPitch = targetCamPitch;
+    camDist = targetCamDist;
+    overviewZoom = targetOverviewZoom;
+    lookAheadX = 0;
+    lookAheadZ = 0;
+
     if (cameraMode === 'overview') {
       computeOverviewPose(desiredCamPos, desiredLookAt);
     } else {
-      computeFollowPose(worldPos, desiredCamPos, desiredLookAt);
+      computeFollowPose(worldPos, desiredCamPos, desiredLookAt, 0);
     }
     camera.position.copy(desiredCamPos);
     currentLookTarget.copy(desiredLookAt);
@@ -167,6 +344,15 @@ export function createPlayerController({
     flyoverActive = true;
     flyoverT = 0;
     cameraMode = 'follow';
+    camYaw = 0;
+    targetCamYaw = 0;
+    camPitch = DEFAULT_PITCH_RAD;
+    targetCamPitch = DEFAULT_PITCH_RAD;
+    camDist = DEFAULT_FOLLOW_DIST;
+    targetCamDist = DEFAULT_FOLLOW_DIST;
+    currentPullDist = DEFAULT_FOLLOW_DIST;
+    overviewZoom = 1.0;
+    targetOverviewZoom = 1.0;
     computeOverviewPose(overviewCamPos, overviewLookAt);
     camera.position.copy(overviewCamPos);
     currentLookTarget.copy(overviewLookAt);
@@ -179,10 +365,10 @@ export function createPlayerController({
   function skipFlyover(instantSnap = false) {
     if (!flyoverActive) return false;
     flyoverActive = false;
-    computeFollowPose(worldPos, followCamPos, followLookAt);
+    computeFollowPose(worldPos, followCamPos, followLookAt, 0);
     if (instantSnap) {
-      camera.position.lerp(followCamPos, 0.65);
-      currentLookTarget.lerp(followLookAt, 0.65);
+      camera.position.lerp(followCamPos, 0.7);
+      currentLookTarget.lerp(followLookAt, 0.7);
       camera.lookAt(currentLookTarget);
     }
     if (callbacks.onFlyoverSkip) {
@@ -197,6 +383,9 @@ export function createPlayerController({
       flyoverActive = false;
     }
     cameraMode = nextMode;
+    if (nextMode === 'overview') {
+      targetOverviewZoom = 1.0;
+    }
     if (callbacks.onCameraModeChange) {
       callbacks.onCameraModeChange(cameraMode);
     }
@@ -216,13 +405,16 @@ export function createPlayerController({
     waitingChain = false;
     moveT = 0;
     activeStepResult = null;
-    queuedDir = null;
+    queuedLocalAxis = null;
     prefetchedPromise = null;
     prefetchedResult = null;
     prefetchedDir = null;
     bumpTimer = 0;
     bumpCooldown = 0;
     bumpDir = null;
+    shakeTimer = 0;
+    lookAheadX = 0;
+    lookAheadZ = 0;
   }
 
   function pickDefaultStartYaw(row, col) {
@@ -238,6 +430,16 @@ export function createPlayerController({
     externalMode = false;
     session = nextSession;
     resetMovementState();
+    manualOrbitCooldown = 0;
+    camYaw = 0;
+    targetCamYaw = 0;
+    camPitch = DEFAULT_PITCH_RAD;
+    targetCamPitch = DEFAULT_PITCH_RAD;
+    camDist = DEFAULT_FOLLOW_DIST;
+    targetCamDist = DEFAULT_FOLLOW_DIST;
+    currentPullDist = DEFAULT_FOLLOW_DIST;
+    overviewZoom = 1.0;
+    targetOverviewZoom = 1.0;
 
     const pos = session && session.playerPos ? session.playerPos : { row: 0, col: 0 };
     currentCell = { row: pos.row, col: pos.col };
@@ -274,6 +476,8 @@ export function createPlayerController({
     inputEnabled = false;
     flyoverActive = false;
     cameraMode = 'overview';
+    overviewZoom = 1.0;
+    targetOverviewZoom = 1.0;
 
     const start = maze && maze.start ? maze.start : { row: 0, col: 0 };
     currentCell = { row: start.row, col: start.col };
@@ -329,41 +533,6 @@ export function createPlayerController({
     }
   }
 
-  function applyStepArrival(result) {
-    if (!result || !result.session) return;
-    const prevSession = session;
-    session = result.session;
-    currentCell = { row: session.playerPos.row, col: session.playerPos.col };
-
-    if (result.wallShifted && session.maze && session.maze.grid) {
-      mazeRenderer.updateGrid(session.maze.grid);
-      if (callbacks.onWallShifted) {
-        callbacks.onWallShifted(session);
-      }
-    }
-
-    mazeRenderer.updatePlayerContext(
-      worldPos,
-      currentCell,
-      session.visibleCells,
-      flyoverActive ? 'flyover' : cameraMode
-    );
-
-    if (callbacks.onSessionUpdate) {
-      callbacks.onSessionUpdate(session, result);
-    }
-
-    if ((!prevSession || !prevSession.completed) && session.completed) {
-      resetMovementState();
-      if (activeHero) {
-        activeHero.play('victory', 0.22, true);
-      }
-      if (callbacks.onSessionComplete) {
-        callbacks.onSessionComplete(session);
-      }
-    }
-  }
-
   function startVisualStep(dir, moveResponse) {
     const nextSession = moveResponse.session;
     const nextPos = nextSession.playerPos;
@@ -382,15 +551,9 @@ export function createPlayerController({
     moveT = 0;
 
     if (activeHero) {
-      activeHero.play('run', 0.14);
+      activeHero.play('run', 0.12);
     }
 
-    // Update Living Maze / visibleCells / HUD cleanly as the step begins if desired,
-    // while deferring completion & wallShift visual arrival? Wait:
-    // Updating HUD steps immediately feels snappy; applying wallShifted on arrival or immediately:
-    // Actually applying wallShifted immediately when moving onto step N*5 lets walls rise/sink
-    // right as the player enters that 5th tile! Let's update grid & HUD immediately on move,
-    // and trigger victory overlay + Cheer when the player finishes stepping onto the Exit tile!
     session = nextSession;
     currentCell = { row: nextPos.row, col: nextPos.col };
     if (moveResponse.wallShifted && nextSession.maze && nextSession.maze.grid) {
@@ -419,6 +582,9 @@ export function createPlayerController({
     bumpDz = delta.dz;
     bumpTimer = BUMP_DURATION;
     bumpCooldown = BUMP_COOLDOWN;
+    shakeTimer = 0.18;
+    shakeDx = delta.dx;
+    shakeDz = delta.dz;
     isMoving = false;
     waitingChain = false;
 
@@ -494,8 +660,8 @@ export function createPlayerController({
     });
   }
 
-  function getActiveHeldDir() {
-    return heldDirs.length > 0 ? heldDirs[heldDirs.length - 1] : null;
+  function getActiveHeldLocalAxis() {
+    return heldLocalKeys.length > 0 ? heldLocalKeys[heldLocalKeys.length - 1] : null;
   }
 
   function handleKeyDown(e) {
@@ -511,53 +677,61 @@ export function createPlayerController({
       return;
     }
 
-    const dir = keyToDirection(k);
-    if (!dir) return;
+    const localAxis = keyToLocalAxis(k);
+    if (!localAxis) return;
 
     e.preventDefault();
     if (flyoverActive) {
       skipFlyover(true);
     }
 
-    if (!heldDirs.includes(dir)) {
-      heldDirs.push(dir);
+    lastMoveLocalAxis = localAxis;
+    if (!heldLocalKeys.includes(localAxis)) {
+      heldLocalKeys.push(localAxis);
     }
 
     if (session && session.completed) return;
 
     if (isMoving) {
       if (!e.repeat) {
-        queuedDir = dir;
+        queuedLocalAxis = localAxis;
       }
       return;
     }
 
+    const resolvedDir = resolveDirection(localAxis);
+
     // Allow immediate turn away from a blocked wall bump
-    if (bumpTimer > 0 && dir !== bumpDir && !e.repeat) {
+    if (bumpTimer > 0 && resolvedDir !== bumpDir && !e.repeat) {
       bumpTimer = 0;
       bumpCooldown = 0;
       heroGroup.position.copy(worldPos);
     }
 
     if (!awaitingServer && bumpCooldown <= 0) {
-      requestMove(dir, false);
+      requestMove(resolvedDir, false);
     } else if (!e.repeat && waitingChain) {
-      queuedDir = dir;
+      queuedLocalAxis = localAxis;
     }
   }
 
   function handleKeyUp(e) {
-    const dir = keyToDirection(e.key.toLowerCase());
-    if (!dir) return;
-    const idx = heldDirs.indexOf(dir);
+    const localAxis = keyToLocalAxis(e.key.toLowerCase());
+    if (!localAxis) return;
+    const idx = heldLocalKeys.indexOf(localAxis);
     if (idx !== -1) {
-      heldDirs.splice(idx, 1);
+      heldLocalKeys.splice(idx, 1);
     }
   }
 
   function handleBlur() {
-    heldDirs.length = 0;
-    queuedDir = null;
+    heldLocalKeys.length = 0;
+    queuedLocalAxis = null;
+    isDraggingOrbit = false;
+    orbitPointerId = null;
+    if (domElement) {
+      domElement.style.cursor = 'default';
+    }
   }
 
   function handleVisibilityChange() {
@@ -566,10 +740,102 @@ export function createPlayerController({
     }
   }
 
-  function handlePointerDown() {
-    if (!inputEnabled) return;
+  // Mouse Orbit & Scroll Wheel Zoom handlers on the 3D viewport canvas
+  function canUseMazeMouseCamera() {
+    return Boolean(orbitControlEnabled && (session || externalMode));
+  }
+
+  function handlePointerDown(e) {
+    if (!canUseMazeMouseCamera()) return;
+    if (e.button !== 0 && e.button !== 2) return;
+
+    isDraggingOrbit = true;
+    orbitPointerId = e.pointerId;
+    lastPointerX = e.clientX;
+    lastPointerY = e.clientY;
+    dragAccumDist = 0;
+
+    if (domElement && domElement.setPointerCapture) {
+      try {
+        domElement.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic events
+      }
+    }
+  }
+
+  function handlePointerMove(e) {
+    if (!isDraggingOrbit) return;
+    if (orbitPointerId !== null && e.pointerId !== orbitPointerId) return;
+    if (!canUseMazeMouseCamera()) {
+      isDraggingOrbit = false;
+      return;
+    }
+
+    const dx = e.clientX - lastPointerX;
+    const dy = e.clientY - lastPointerY;
+    lastPointerX = e.clientX;
+    lastPointerY = e.clientY;
+    dragAccumDist += Math.hypot(dx, dy);
+
+    if (dragAccumDist > 4 && flyoverActive) {
+      skipFlyover(true);
+    }
+
+    if (cameraMode === 'follow') {
+      if (dragAccumDist > 2 && domElement) {
+        domElement.style.cursor = 'grabbing';
+      }
+      const yawSens = 0.0068;
+      const pitchSens = 0.0052;
+      targetCamYaw = normalizeAngle(targetCamYaw - dx * yawSens);
+      targetCamPitch = Math.max(MIN_PITCH_RAD, Math.min(MAX_PITCH_RAD, targetCamPitch + dy * pitchSens));
+      manualOrbitCooldown = 2.4;
+    }
+  }
+
+  function handlePointerUp(e) {
+    if (!isDraggingOrbit) return;
+    if (orbitPointerId !== null && e.pointerId !== orbitPointerId) return;
+    const wasClickOnly = dragAccumDist <= 4;
+    isDraggingOrbit = false;
+    orbitPointerId = null;
+
+    if (domElement) {
+      domElement.style.cursor = 'default';
+      if (domElement.releasePointerCapture) {
+        try {
+          domElement.releasePointerCapture(e.pointerId);
+        } catch {
+          // Ignore
+        }
+      }
+    }
+
+    if (wasClickOnly && inputEnabled && flyoverActive) {
+      skipFlyover(true);
+    }
+  }
+
+  function handleContextMenu(e) {
+    if (canUseMazeMouseCamera()) {
+      e.preventDefault();
+    }
+  }
+
+  function handleWheel(e) {
+    if (!canUseMazeMouseCamera()) return;
+    e.preventDefault();
     if (flyoverActive) {
       skipFlyover(true);
+    }
+
+    if (cameraMode === 'overview') {
+      const factor = e.deltaY > 0 ? 1.12 : 1 / 1.12;
+      targetOverviewZoom = Math.max(0.28, Math.min(1.85, targetOverviewZoom * factor));
+    } else {
+      const delta = Math.sign(e.deltaY) * Math.min(1.8, Math.max(0.65, Math.abs(e.deltaY) * 0.012));
+      targetCamDist = Math.max(MIN_FOLLOW_DIST, Math.min(MAX_FOLLOW_DIST, targetCamDist + delta));
     }
   }
 
@@ -579,6 +845,86 @@ export function createPlayerController({
   document.addEventListener('visibilitychange', handleVisibilityChange);
   if (domElement) {
     domElement.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+    domElement.addEventListener('contextmenu', handleContextMenu);
+    domElement.addEventListener('wheel', handleWheel, { passive: false });
+  }
+
+  function updateCameraTracking(dt) {
+    // Exponential damping for orbit yaw/pitch/distance & overview zoom
+    const orbitAlpha = 1 - Math.exp(-16 * dt);
+    camYaw = normalizeAngle(camYaw + angleDiff(camYaw, targetCamYaw) * orbitAlpha);
+    camPitch += (targetCamPitch - camPitch) * orbitAlpha;
+    camDist += (targetCamDist - camDist) * orbitAlpha;
+    overviewZoom += (targetOverviewZoom - overviewZoom) * (1 - Math.exp(-12 * dt));
+
+    if (manualOrbitCooldown > 0) {
+      manualOrbitCooldown = Math.max(0, manualOrbitCooldown - dt);
+    }
+
+    // Subtle directional look-ahead in travel direction
+    const activeMotion = isMoving || waitingChain || (externalMode && activeHero && activeHero.getState() === 'run');
+    const goalAheadX = activeMotion ? Math.sin(facingYaw) * 0.65 : 0;
+    const goalAheadZ = activeMotion ? Math.cos(facingYaw) * 0.65 : 0;
+    const aheadAlpha = 1 - Math.exp(-6.5 * dt);
+    lookAheadX += (goalAheadX - lookAheadX) * aheadAlpha;
+    lookAheadZ += (goalAheadZ - lookAheadZ) * aheadAlpha;
+
+    // Gentle auto-alignment drift behind hero when walking forward continuously without manual dragging
+    if (
+      cameraMode === 'follow' &&
+      !flyoverActive &&
+      !isDraggingOrbit &&
+      manualOrbitCooldown <= 0 &&
+      isMoving &&
+      lastMoveLocalAxis === 'FWD'
+    ) {
+      const behindHeroYaw = normalizeAngle(facingYaw + Math.PI);
+      const diff = angleDiff(targetCamYaw, behindHeroYaw);
+      if (Math.abs(diff) < Math.PI * 0.24) {
+        targetCamYaw = normalizeAngle(targetCamYaw + diff * (1 - Math.exp(-1.15 * dt)));
+      }
+    }
+
+    if (shakeTimer > 0) {
+      shakeTimer = Math.max(0, shakeTimer - dt);
+    }
+
+    if (flyoverActive) {
+      flyoverT = Math.min(1, flyoverT + dt / FLYOVER_DURATION);
+      const eased = easeInOutCubic(flyoverT);
+      computeOverviewPose(overviewCamPos, overviewLookAt);
+      computeFollowPose(worldPos, followCamPos, followLookAt, dt);
+
+      camera.position.lerpVectors(overviewCamPos, followCamPos, eased);
+      currentLookTarget.lerpVectors(overviewLookAt, followLookAt, eased);
+      camera.lookAt(currentLookTarget);
+
+      if (flyoverT >= 1) {
+        flyoverActive = false;
+      }
+    } else if (cameraMode === 'overview') {
+      computeOverviewPose(desiredCamPos, desiredLookAt);
+      const camAlpha = 1 - Math.exp(-7.5 * dt);
+      camera.position.lerp(desiredCamPos, camAlpha);
+      currentLookTarget.lerp(desiredLookAt, camAlpha);
+      camera.lookAt(currentLookTarget);
+    } else {
+      computeFollowPose(heroGroup.position, desiredCamPos, desiredLookAt, dt);
+      if (shakeTimer > 0) {
+        const shakeMag = Math.sin((shakeTimer / 0.18) * Math.PI * 3) * (shakeTimer / 0.18) * 0.14;
+        desiredCamPos.x += shakeDx * shakeMag;
+        desiredCamPos.z += shakeDz * shakeMag;
+        desiredLookAt.x += shakeDx * shakeMag * 0.5;
+        desiredLookAt.z += shakeDz * shakeMag * 0.5;
+      }
+      const camAlpha = 1 - Math.exp(-11 * dt);
+      camera.position.lerp(desiredCamPos, camAlpha);
+      currentLookTarget.lerp(desiredLookAt, camAlpha);
+      camera.lookAt(currentLookTarget);
+    }
   }
 
   function update(dt) {
@@ -592,19 +938,7 @@ export function createPlayerController({
         activeHero.update(dt);
       }
       mazeRenderer.updatePlayerContext(heroGroup.position, currentCell, null, cameraMode);
-      if (cameraMode === 'overview') {
-        computeOverviewPose(desiredCamPos, desiredLookAt);
-        const camAlpha = 1 - Math.exp(-7.5 * dt);
-        camera.position.lerp(desiredCamPos, camAlpha);
-        currentLookTarget.lerp(desiredLookAt, camAlpha);
-        camera.lookAt(currentLookTarget);
-      } else {
-        computeFollowPose(heroGroup.position, desiredCamPos, desiredLookAt);
-        const camAlpha = 1 - Math.exp(-9.5 * dt);
-        camera.position.lerp(desiredCamPos, camAlpha);
-        currentLookTarget.lerp(desiredLookAt, camAlpha);
-        camera.lookAt(currentLookTarget);
-      }
+      updateCameraTracking(dt);
       return;
     }
 
@@ -612,12 +946,16 @@ export function createPlayerController({
     if (isMoving) {
       moveT += dt / STEP_DURATION;
 
-      // Prefetch 1 step ahead at 78% of current cell traversal
+      // Prefetch 1 step ahead at 72% of current cell traversal
       if (moveT >= PREFETCH_THRESHOLD && !prefetchedPromise && !awaitingServer && session && !session.completed) {
-        const nextDir = queuedDir || getActiveHeldDir();
-        if (nextDir) {
-          queuedDir = null;
-          prefetchNextMove(nextDir);
+        const nextLocal = queuedLocalAxis || getActiveHeldLocalAxis();
+        if (nextLocal) {
+          queuedLocalAxis = null;
+          lastMoveLocalAxis = nextLocal;
+          const nextDir = resolveDirection(nextLocal);
+          if (nextDir) {
+            prefetchNextMove(nextDir);
+          }
         }
       }
 
@@ -634,9 +972,9 @@ export function createPlayerController({
           prefetchedPromise = null;
           prefetchedResult = null;
           prefetchedDir = null;
-          queuedDir = null;
+          queuedLocalAxis = null;
           if (activeHero) {
-            activeHero.play('victory', 0.22, true);
+            activeHero.play('victory', 0.2, true);
           }
           if (callbacks.onSessionComplete) {
             callbacks.onSessionComplete(finishedResult.session);
@@ -661,7 +999,6 @@ export function createPlayerController({
             startWallBump(dir);
           }
         } else if (prefetchedPromise) {
-          // Waiting ~1ms for in-flight prefetched move; keep Running_A playing seamlessly
           waitingChain = true;
           const pendingPromise = prefetchedPromise;
           const pendingDir = prefetchedDir;
@@ -681,16 +1018,18 @@ export function createPlayerController({
               }
               startWallBump(pendingDir);
             } else if (activeHero) {
-              activeHero.play('idle', 0.2);
+              activeHero.play('idle', 0.18);
             }
           });
         } else {
-          const nextDir = queuedDir || getActiveHeldDir();
-          queuedDir = null;
-          if (nextDir) {
+          const nextLocal = queuedLocalAxis || getActiveHeldLocalAxis();
+          queuedLocalAxis = null;
+          if (nextLocal) {
+            lastMoveLocalAxis = nextLocal;
+            const nextDir = resolveDirection(nextLocal);
             requestMove(nextDir, true);
           } else if (activeHero) {
-            activeHero.play('idle', 0.22);
+            activeHero.play('idle', 0.18);
           }
         }
       } else {
@@ -712,9 +1051,13 @@ export function createPlayerController({
       }
     } else if (inputEnabled && !waitingChain && !awaitingServer && bumpCooldown <= 0 && session && !session.completed) {
       // 3. Held key continuation when standing at cell center
-      const held = getActiveHeldDir();
-      if (held && !flyoverActive) {
-        requestMove(held, false);
+      const heldLocal = getActiveHeldLocalAxis();
+      if (heldLocal && !flyoverActive) {
+        lastMoveLocalAxis = heldLocal;
+        const heldDir = resolveDirection(heldLocal);
+        if (heldDir) {
+          requestMove(heldDir, false);
+        }
       }
     }
 
@@ -732,33 +1075,8 @@ export function createPlayerController({
       flyoverActive ? 'flyover' : cameraMode
     );
 
-    // 4. Camera update (Intro Flyover vs Overview vs Follow)
-    if (flyoverActive) {
-      flyoverT = Math.min(1, flyoverT + dt / FLYOVER_DURATION);
-      const eased = easeInOutCubic(flyoverT);
-      computeOverviewPose(overviewCamPos, overviewLookAt);
-      computeFollowPose(worldPos, followCamPos, followLookAt);
-
-      camera.position.lerpVectors(overviewCamPos, followCamPos, eased);
-      currentLookTarget.lerpVectors(overviewLookAt, followLookAt, eased);
-      camera.lookAt(currentLookTarget);
-
-      if (flyoverT >= 1) {
-        flyoverActive = false;
-      }
-    } else if (cameraMode === 'overview') {
-      computeOverviewPose(desiredCamPos, desiredLookAt);
-      const camAlpha = 1 - Math.exp(-7.5 * dt);
-      camera.position.lerp(desiredCamPos, camAlpha);
-      currentLookTarget.lerp(desiredLookAt, camAlpha);
-      camera.lookAt(currentLookTarget);
-    } else {
-      computeFollowPose(heroGroup.position, desiredCamPos, desiredLookAt);
-      const camAlpha = 1 - Math.exp(-9.5 * dt);
-      camera.position.lerp(desiredCamPos, camAlpha);
-      currentLookTarget.lerp(desiredLookAt, camAlpha);
-      camera.lookAt(currentLookTarget);
-    }
+    // 4. Camera update (Intro Flyover vs Overview vs Dynamic Mouse Orbit Follow)
+    updateCameraTracking(dt);
   }
 
   function dispose() {
@@ -768,14 +1086,30 @@ export function createPlayerController({
     document.removeEventListener('visibilitychange', handleVisibilityChange);
     if (domElement) {
       domElement.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+      domElement.removeEventListener('contextmenu', handleContextMenu);
+      domElement.removeEventListener('wheel', handleWheel);
     }
   }
 
   function setInputEnabled(enabled) {
     inputEnabled = Boolean(enabled);
     if (!inputEnabled) {
-      heldDirs.length = 0;
-      queuedDir = null;
+      heldLocalKeys.length = 0;
+      queuedLocalAxis = null;
+    }
+  }
+
+  function setOrbitEnabled(enabled) {
+    orbitControlEnabled = Boolean(enabled);
+    if (!orbitControlEnabled) {
+      isDraggingOrbit = false;
+      orbitPointerId = null;
+      if (domElement) {
+        domElement.style.cursor = 'default';
+      }
     }
   }
 
@@ -792,9 +1126,19 @@ export function createPlayerController({
     setCameraMode,
     toggleCameraMode,
     setInputEnabled,
+    setOrbitEnabled,
+    resolveDirection,
     update,
     dispose,
     getCameraMode: () => cameraMode,
+    getCameraOrbit: () => ({
+      yaw: Number(camYaw.toFixed(4)),
+      pitch: Number(camPitch.toFixed(4)),
+      dist: Number(camDist.toFixed(3)),
+      pullDist: Number(currentPullDist.toFixed(3)),
+      overviewZoom: Number(overviewZoom.toFixed(3)),
+      forwardCard: resolveDirection('FWD')
+    }),
     isFlyoverActive: () => flyoverActive,
     isInputEnabled: () => inputEnabled,
     getFacingYaw: () => facingYaw,

@@ -274,6 +274,10 @@
     <footer id="gameControlsHint" class="controls-hint">
       <span>WASD / Arrows: Move</span>
       <span class="sep">|</span>
+      <span>Drag: Orbit</span>
+      <span class="sep">|</span>
+      <span>Scroll: Zoom</span>
+      <span class="sep">|</span>
       <span>H: Hint</span>
       <span class="sep">|</span>
       <span>C: Camera</span>
@@ -285,8 +289,6 @@
       <span>?: Controls</span>
       <span class="sep">|</span>
       <span>Esc: Pause</span>
-      <span class="sep">|</span>
-      <span>Space / Click: Skip Flyover</span>
     </footer>
   </section>
 
@@ -309,7 +311,15 @@
       <div class="controls-list">
         <div class="controls-row">
           <span class="controls-keys"><kbd class="keycap">W A S D</kbd> <span class="key-sep">/</span> <kbd class="keycap">Arrows</kbd></span>
-          <span class="controls-desc">Move Hero</span>
+          <span class="controls-desc">Move Hero (Camera-Relative)</span>
+        </div>
+        <div class="controls-row">
+          <span class="controls-keys"><kbd class="keycap">Mouse Drag</kbd></span>
+          <span class="controls-desc">Orbit Camera (Yaw &amp; Pitch)</span>
+        </div>
+        <div class="controls-row">
+          <span class="controls-keys"><kbd class="keycap">Scroll Wheel</kbd></span>
+          <span class="controls-desc">Zoom Camera In / Out</span>
         </div>
         <div class="controls-row">
           <span class="controls-keys"><kbd class="keycap">H</kbd></span>

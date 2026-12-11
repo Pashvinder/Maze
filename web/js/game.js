@@ -720,12 +720,12 @@ async function boot() {
   }
 
   function syncPlayerInputEnabled() {
-    const playActive = isOnGameScreen &&
+    const inMaze = isOnGameScreen && !isPaused && !isControlsOpen;
+    const playActive = inMaze &&
       activeGameView === 'play' &&
-      !isPaused &&
-      !isControlsOpen &&
       (!currentSession || !currentSession.completed);
     playerController.setInputEnabled(playActive);
+    playerController.setOrbitEnabled(inMaze);
   }
 
   function setControlsOpen(open) {
@@ -1551,6 +1551,7 @@ async function boot() {
         mazeConfig: { ...appState.state.mazeConfig },
         mode: { ...appState.state.mode },
         cameraMode: playerController.getCameraMode(),
+        cameraOrbit: playerController.getCameraOrbit(),
         flyoverActive: playerController.isFlyoverActive(),
         activeHint,
         session: currentSession ? {
