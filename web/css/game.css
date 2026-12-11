@@ -231,6 +231,10 @@ button:disabled {
   grid-template-columns: repeat(3, 1fr);
 }
 
+.seg-5 {
+  grid-template-columns: repeat(5, 1fr);
+}
+
 .seg-btn {
   padding: 7px 10px;
   background: var(--surface-alt);
@@ -868,33 +872,47 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
-.editor-tools {
-  width: 310px;
-  max-width: 100%;
+.editor-toolbar-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.editor-zoom-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.editor-tools-bar {
+  width: 100%;
 }
 
 .editor-grid-frame {
   flex: 1;
-  min-height: 200px;
+  min-height: 250px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 10px;
+  padding: 8px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 4px;
+  overflow: hidden;
 }
 
-.editor-grid {
-  display: grid;
-  gap: 2px;
-  width: 100%;
-  max-width: 340px;
-  max-height: 320px;
+.editor-canvas {
+  display: block;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.editor-zoom-hint {
+  margin-left: auto;
 }
 
 .editor-cell {

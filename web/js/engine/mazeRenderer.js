@@ -9,6 +9,7 @@ const BODY_HEIGHT = WALL_HEIGHT - 0.14;
 const PLINTH_HEIGHT = 0.22;
 const CAP_HEIGHT = 0.18;
 const TORCH_POOL_SIZE = 5;
+const MAX_TORCH_INSTANCES = 180;
 const MIN_TORCH_SPACING = CELL_SIZE * 1.55;
 const PORTAL_SCALE = 0.70;
 const PORTAL_FIT_RATIO = PORTAL_SCALE / 0.72;
@@ -93,8 +94,8 @@ function createPortalDiscTexture() {
 }
 
 /**
- * Instanced 3D maze renderer supporting arbitrary 5x5..20x20 grids, Living Maze wall
- * animations, pooled torch PointLights, Hint Beacon, and Java-synced Fog of War.
+ * Instanced 3D maze renderer supporting arbitrary 5x5..100x100 grids, single UV-tiled floor plane,
+ * Living Maze wall animations, pooled torch PointLights, Hint Beacon, and Java-synced Fog of War.
  */
 export async function createMazeRenderer({ scene, manifest, biomeManager }) {
   const gltfLoader = new GLTFLoader();
@@ -308,10 +309,17 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
   let portalWallDir = null; // { dr, dc }
 
   let floorGeo = null;
+  let floorMat = null;
+  let floorClonedTextures = [];
   let wallGeo = null;
   let trimGeo = null;
 
   let floorMesh = null;
+  let fogMaskGeo = null;
+  let fogMaskMat = null;
+  let fogMaskTex = null;
+  let fogMaskMesh = null;
+  let fogMaskData = new Uint8Array(0);
   let wallMesh = null;
   let trimMesh = null;
   let torchMesh = null;
@@ -332,6 +340,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
   let perimeterCellVis = new Float32Array(0);
   let torchVis = new Float32Array(0);
   let fogDirty = false;
+  let allCellsCleanWhite = true;
   let currentCameraMode = 'follow';
   let currentFogDensity = activeCfg.fogDensityNormal;
   let playerWorldPos = new THREE.Vector3(1.5, 0, 1.5);
@@ -350,13 +359,56 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
   let lastShadowSpan = -1;
   let lastShadowFar = -1;
 
+  function disposeFloorResources() {
+    if (floorMat) {
+      floorMat.dispose();
+      floorMat = null;
+    }
+    for (let i = 0; i < floorClonedTextures.length; i++) {
+      floorClonedTextures[i].dispose();
+    }
+    floorClonedTextures = [];
+  }
+
+  function createTiledFloorMaterial(baseFloorMat, tileCols, tileRows) {
+    disposeFloorResources();
+    const cloned = baseFloorMat.clone();
+    const texKeys = ['map', 'normalMap', 'roughnessMap'];
+    for (let i = 0; i < texKeys.length; i++) {
+      const k = texKeys[i];
+      if (baseFloorMat[k]) {
+        const tex = baseFloorMat[k].clone();
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(tileCols, tileRows);
+        tex.needsUpdate = true;
+        cloned[k] = tex;
+        floorClonedTextures.push(tex);
+      }
+    }
+    cloned.needsUpdate = true;
+    floorMat = cloned;
+    return floorMat;
+  }
+
   function clearArchitecture() {
     if (floorMesh) {
       archGroup.remove(floorMesh);
-      floorMesh.dispose();
       floorGeo.dispose();
       floorMesh = null;
       floorGeo = null;
+    }
+    disposeFloorResources();
+    if (fogMaskMesh) {
+      archGroup.remove(fogMaskMesh);
+      fogMaskGeo.dispose();
+      fogMaskMat.dispose();
+      fogMaskTex.dispose();
+      fogMaskMesh = null;
+      fogMaskGeo = null;
+      fogMaskMat = null;
+      fogMaskTex = null;
+      fogMaskData = new Uint8Array(0);
     }
     if (wallMesh) {
       archGroup.remove(wallMesh);
@@ -466,7 +518,11 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
 
     const mounts = [];
     const maxTorches = torchMesh.instanceMatrix.count;
-    const minDistSq = MIN_TORCH_SPACING * MIN_TORCH_SPACING;
+    const interiorCount = rows * cols;
+    const densityScale = interiorCount > 625 ? Math.sqrt(interiorCount / 220) : 1;
+    const minSpacing = MIN_TORCH_SPACING * densityScale;
+    const minDistSq = minSpacing * minSpacing;
+    const strideMod = interiorCount > 625 ? Math.max(2, Math.round(densityScale * 1.4)) : 2;
 
     function isNearExisting(x, z) {
       for (let i = 0; i < mounts.length; i++) {
@@ -484,65 +540,76 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
       return wr === portalWallDir.wr && wc === portalWallDir.wc;
     }
 
-    // Deterministic rhythmic scan over open cells, checking wall neighbors
+    function tryAddMountForCell(r, c, forceAllow) {
+      if (mounts.length >= maxTorches) return;
+      if (grid[r][c] === '#') return;
+
+      const faces = [
+        {
+          wr: r - 1, wc: c,
+          x: (c + 0.5) * CELL_SIZE,
+          z: r * CELL_SIZE + 0.04,
+          rotY: 0
+        },
+        {
+          wr: r, wc: c - 1,
+          x: c * CELL_SIZE + 0.04,
+          z: (r + 0.5) * CELL_SIZE,
+          rotY: Math.PI / 2
+        },
+        {
+          wr: r + 1, wc: c,
+          x: (c + 0.5) * CELL_SIZE,
+          z: (r + 1) * CELL_SIZE - 0.04,
+          rotY: Math.PI
+        },
+        {
+          wr: r, wc: c + 1,
+          x: (c + 1) * CELL_SIZE - 0.04,
+          z: (r + 0.5) * CELL_SIZE,
+          rotY: -Math.PI / 2
+        }
+      ];
+
+      for (let f = 0; f < faces.length; f++) {
+        if (mounts.length >= maxTorches) break;
+        const face = faces[f];
+        if (!isWallOrOut(face.wr, face.wc)) continue;
+        if (r === exitCell.row && c === exitCell.col && isPortalWall(face.wr, face.wc)) continue;
+        if (!forceAllow && ((r + c + f) % strideMod) !== 0) continue;
+        if (isNearExisting(face.x, face.z)) continue;
+
+        const forwardX = Math.sin(face.rotY);
+        const forwardZ = Math.cos(face.rotY);
+        mounts.push({
+          cellR: r,
+          cellC: c,
+          x: face.x,
+          y: 1.85,
+          z: face.z,
+          rotY: face.rotY,
+          flameX: face.x + forwardX * 0.52,
+          flameY: 1.85 + 0.72,
+          flameZ: face.z + forwardZ * 0.52,
+          lightX: face.x + forwardX * 0.65,
+          lightY: 1.85 + 0.55,
+          lightZ: face.z + forwardZ * 0.65,
+          seed: mounts.length * 1.73
+        });
+      }
+    }
+
+    // Prioritize Start cell so the opening vista always feels lit
+    tryAddMountForCell(startCell.row, startCell.col, true);
+
+    // Deterministic rhythmic scan over open cells, spaced cleanly across up to 100x100 grids
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        if (grid[r][c] === '#') continue;
-
-        const faces = [
-          {
-            wr: r - 1, wc: c,
-            x: (c + 0.5) * CELL_SIZE,
-            z: r * CELL_SIZE + 0.04,
-            rotY: 0
-          },
-          {
-            wr: r, wc: c - 1,
-            x: c * CELL_SIZE + 0.04,
-            z: (r + 0.5) * CELL_SIZE,
-            rotY: Math.PI / 2
-          },
-          {
-            wr: r + 1, wc: c,
-            x: (c + 0.5) * CELL_SIZE,
-            z: (r + 1) * CELL_SIZE - 0.04,
-            rotY: Math.PI
-          },
-          {
-            wr: r, wc: c + 1,
-            x: (c + 1) * CELL_SIZE - 0.04,
-            z: (r + 0.5) * CELL_SIZE,
-            rotY: -Math.PI / 2
-          }
-        ];
-
-        for (let f = 0; f < faces.length; f++) {
-          if (mounts.length >= maxTorches) break;
-          const face = faces[f];
-          if (!isWallOrOut(face.wr, face.wc)) continue;
-          if (r === exitCell.row && c === exitCell.col && isPortalWall(face.wr, face.wc)) continue;
-          if (((r + c + f) % 2) !== 0 && !(r === startCell.row && c === startCell.col)) continue;
-          if (isNearExisting(face.x, face.z)) continue;
-
-          const forwardX = Math.sin(face.rotY);
-          const forwardZ = Math.cos(face.rotY);
-          mounts.push({
-            cellR: r,
-            cellC: c,
-            x: face.x,
-            y: 1.85,
-            z: face.z,
-            rotY: face.rotY,
-            flameX: face.x + forwardX * 0.52,
-            flameY: 1.85 + 0.72,
-            flameZ: face.z + forwardZ * 0.52,
-            lightX: face.x + forwardX * 0.65,
-            lightY: 1.85 + 0.55,
-            lightZ: face.z + forwardZ * 0.65,
-            seed: mounts.length * 1.73
-          });
-        }
+        if (mounts.length >= maxTorches) break;
+        if (r === startCell.row && c === startCell.col) continue;
+        tryAddMountForCell(r, c, false);
       }
+      if (mounts.length >= maxTorches) break;
     }
 
     torchMounts = mounts;
@@ -618,12 +685,43 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
 
     const materials = biomeManager.getMaterials(activeBiomeId);
 
-    // 1. Floor tiles (every interior cell has a floor tile so sinking walls reveal floor cleanly)
-    floorGeo = new THREE.PlaneGeometry(CELL_SIZE, CELL_SIZE);
+    // 1. Single UV-tiled floor plane spanning the full maze footprint (cuts up to 10,000 instances!)
+    const mazeWidth = cols * CELL_SIZE;
+    const mazeDepth = rows * CELL_SIZE;
+    floorGeo = new THREE.PlaneGeometry(mazeWidth, mazeDepth);
     floorGeo.rotateX(-Math.PI / 2);
-    floorMesh = new THREE.InstancedMesh(floorGeo, materials.floorMat, interiorCount);
+    createTiledFloorMaterial(materials.floorMat, cols, rows);
+    floorMesh = new THREE.Mesh(floorGeo, floorMat);
+    floorMesh.position.set(mazeWidth * 0.5, 0, mazeDepth * 0.5);
     floorMesh.receiveShadow = true;
-    floorMesh.frustumCulled = false;
+
+    // Smooth Fog-of-War floor mask texture (1 draw call for arbitrary 5x5..100x100 mazes)
+    fogMaskData = new Uint8Array(interiorCount * 4);
+    for (let i = 0; i < interiorCount; i++) {
+      fogMaskData[i * 4] = 8;
+      fogMaskData[i * 4 + 1] = 10;
+      fogMaskData[i * 4 + 2] = 14;
+      fogMaskData[i * 4 + 3] = 0;
+    }
+    fogMaskTex = new THREE.DataTexture(fogMaskData, cols, rows, THREE.RGBAFormat);
+    fogMaskTex.magFilter = THREE.LinearFilter;
+    fogMaskTex.minFilter = THREE.LinearFilter;
+    fogMaskTex.wrapS = THREE.ClampToEdgeWrapping;
+    fogMaskTex.wrapT = THREE.ClampToEdgeWrapping;
+    fogMaskTex.flipY = false;
+    fogMaskTex.needsUpdate = true;
+
+    fogMaskGeo = new THREE.PlaneGeometry(mazeWidth, mazeDepth);
+    fogMaskGeo.rotateX(-Math.PI / 2);
+    fogMaskMat = new THREE.MeshBasicMaterial({
+      map: fogMaskTex,
+      transparent: true,
+      depthWrite: false
+    });
+    fogMaskMesh = new THREE.Mesh(fogMaskGeo, fogMaskMat);
+    fogMaskMesh.position.set(mazeWidth * 0.5, 0.005, mazeDepth * 0.5);
+    fogMaskMesh.renderOrder = 1;
+    fogMaskMesh.visible = false;
 
     // 2. Wall bodies, plinths, and cornice caps (perimeter + interior slots)
     wallGeo = new THREE.BoxGeometry(CELL_SIZE, BODY_HEIGHT, CELL_SIZE);
@@ -648,6 +746,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
     interiorCellVis = new Float32Array(interiorCount);
     perimeterCellVis = new Float32Array(perimeterCount);
     wallYOffsets = new Float32Array(interiorCount);
+    allCellsCleanWhite = true;
 
     tempColor.setRGB(1, 1, 1);
 
@@ -668,13 +767,6 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
         const cx = (c + 0.5) * CELL_SIZE;
         const cz = (r + 0.5) * CELL_SIZE;
 
-        dummy.position.set(cx, 0, cz);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        floorMesh.setMatrixAt(idx, dummy.matrix);
-        floorMesh.setColorAt(idx, tempColor);
-
         const isWall = grid[r][c] === '#';
         setWallSlotTransform(slot, cx, cz, 0, !isWall);
         wallYOffsets[idx] = isWall ? 0 : -WALL_HEIGHT - 0.25;
@@ -684,17 +776,15 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
       }
     }
 
-    floorMesh.instanceMatrix.needsUpdate = true;
     wallMesh.instanceMatrix.needsUpdate = true;
     trimMesh.instanceMatrix.needsUpdate = true;
-    if (floorMesh.instanceColor) floorMesh.instanceColor.needsUpdate = true;
     if (wallMesh.instanceColor) wallMesh.instanceColor.needsUpdate = true;
     if (trimMesh.instanceColor) trimMesh.instanceColor.needsUpdate = true;
 
-    archGroup.add(floorMesh, wallMesh, trimMesh);
+    archGroup.add(floorMesh, fogMaskMesh, wallMesh, trimMesh);
 
-    // 3. Instanced wall torches & flame tips
-    const maxTorches = Math.max(64, Math.ceil(interiorCount * 0.5));
+    // 3. Instanced wall torches & flame tips (capped cleanly for huge mazes)
+    const maxTorches = Math.min(MAX_TORCH_INSTANCES, Math.max(48, Math.ceil(interiorCount * 0.45)));
     torchMesh = new THREE.InstancedMesh(torchSourceMesh.geometry, torchMaterial, maxTorches);
     torchMesh.castShadow = false;
     torchMesh.receiveShadow = true;
@@ -809,7 +899,9 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
     const { config, materials } = biomeManager.setBiome(biomeId);
     activeCfg = config;
 
-    if (floorMesh) floorMesh.material = materials.floorMat;
+    if (floorMesh && cols > 0 && rows > 0) {
+      floorMesh.material = createTiledFloorMaterial(materials.floorMat, cols, rows);
+    }
     if (wallMesh) wallMesh.material = materials.wallMat;
     if (trimMesh) trimMesh.material = materials.trimMat;
 
@@ -900,9 +992,11 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
 
     const dirPos = activeCfg.dirPosition;
     const isOverview = currentCameraMode === 'overview' || currentCameraMode === 'flyover';
-    const modeKey = isOverview ? 'overview' : 'follow';
+    const isLargeMaze = rows > 20 || cols > 20;
+    const usePlayerCentered = isLargeMaze || !isOverview;
+    const modeKey = usePlayerCentered ? (isOverview ? 'large-overview' : 'follow') : 'overview';
 
-    if (isOverview) {
+    if (!usePlayerCentered) {
       if (lastShadowMode === modeKey && lastShadowRows === rows && lastShadowCols === cols) {
         return;
       }
@@ -936,8 +1030,8 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
       if (lastShadowMode === modeKey && movedX < 0.025 && movedZ < 0.025) {
         return;
       }
-      const span = 18;
-      const far = 50;
+      const span = isLargeMaze && isOverview ? 32 : 18;
+      const far = 56;
       dirLight.target.position.set(playerWorldPos.x, 0, playerWorldPos.z);
       dirLight.position.set(playerWorldPos.x + dirPos[0], dirPos[1], playerWorldPos.z + dirPos[2]);
       dirLight.target.updateMatrixWorld();
@@ -990,10 +1084,13 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
 
     const alpha = Math.min(1, 1 - Math.exp(-8.5 * dt));
 
-    // Smooth scene FogExp2 density without swallowing hero from the angled follow or overview camera
+    // Smooth scene FogExp2 density without swallowing huge 100x100 overview mazes
     let targetDensity;
     if (currentCameraMode === 'overview' || currentCameraMode === 'flyover') {
-      targetDensity = fogOfWarEnabled ? 0.011 : 0.006;
+      const mazeSpan = Math.max(30, Math.max(rows, cols) * CELL_SIZE);
+      targetDensity = fogOfWarEnabled
+        ? Math.min(0.011, 0.48 / mazeSpan)
+        : Math.min(0.006, 0.36 / mazeSpan);
     } else {
       targetDensity = fogOfWarEnabled ? 0.044 : activeCfg.fogDensityNormal;
     }
@@ -1014,12 +1111,21 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
     const portalBase = 4.6 + Math.sin(elapsed * 3.4) * 0.6;
     portalLight.intensity = fogOfWarEnabled ? portalBase * (exitVis > 0.5 ? 1.0 : 0.12) : portalBase;
 
+    if (fogMaskMesh) {
+      fogMaskMesh.visible = fogOfWarEnabled;
+    }
+
     if (!fogDirty) return;
+    if (!fogOfWarEnabled && allCellsCleanWhite) {
+      fogDirty = false;
+      return;
+    }
 
     let anyStillChanging = false;
     let floorChanged = false;
     let wallsChanged = false;
     let flamesChanged = false;
+    let allWhiteNow = !fogOfWarEnabled;
 
     for (let i = 0; i < perimeterCount; i++) {
       const { r, c } = perimeterCells[i];
@@ -1034,9 +1140,11 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
         wallsChanged = true;
       }
       if (Math.abs(target - next) >= 0.004) anyStillChanging = true;
+      if (next < 0.999) allWhiteNow = false;
     }
 
     for (let r = 0; r < rows; r++) {
+      const flippedRowOffset = (rows - 1 - r) * cols;
       for (let c = 0; c < cols; c++) {
         const idx = r * cols + c;
         const target = getCellVisibilityTarget(r, c);
@@ -1045,14 +1153,19 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
         if (next !== cur) {
           interiorCellVis[idx] = next;
           tempColor.setRGB(next, next, next);
-          floorMesh.setColorAt(idx, tempColor);
           const slot = perimeterCount + idx;
           wallMesh.setColorAt(slot, tempColor);
           trimMesh.setColorAt(slot, tempColor);
-          floorChanged = true;
           wallsChanged = true;
+
+          if (fogMaskTex) {
+            const pIdx = (flippedRowOffset + c) * 4;
+            fogMaskData[pIdx + 3] = Math.max(0, Math.min(255, Math.round((1.0 - next) * 255)));
+            floorChanged = true;
+          }
         }
         if (Math.abs(target - next) >= 0.004) anyStillChanging = true;
+        if (next < 0.999) allWhiteNow = false;
       }
     }
 
@@ -1070,10 +1183,11 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
           flamesChanged = true;
         }
         if (Math.abs(target - next) >= 0.004) anyStillChanging = true;
+        if (next < 0.999) allWhiteNow = false;
       }
     }
 
-    if (floorChanged && floorMesh.instanceColor) floorMesh.instanceColor.needsUpdate = true;
+    if (floorChanged && fogMaskTex) fogMaskTex.needsUpdate = true;
     if (wallsChanged) {
       if (wallMesh.instanceColor) wallMesh.instanceColor.needsUpdate = true;
       if (trimMesh.instanceColor) trimMesh.instanceColor.needsUpdate = true;
@@ -1083,6 +1197,7 @@ export async function createMazeRenderer({ scene, manifest, biomeManager }) {
       if (flameMesh.instanceColor) flameMesh.instanceColor.needsUpdate = true;
     }
 
+    allCellsCleanWhite = allWhiteNow && !anyStillChanging;
     fogDirty = anyStillChanging;
   }
 

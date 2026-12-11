@@ -176,6 +176,47 @@ public class Phase2Test {
             "{\"rows\":3,\"cols\":10,\"difficulty\":\"EASY\"}");
         check("POST /api/maze/generate rejects out-of-bounds dimensions with HTTP 400",
             badBounds.status == 400 && badBounds.body.contains("\"ok\":false"));
+
+        HttpResponse overBounds = sendRequest("POST", "/api/maze/generate",
+            "{\"rows\":101,\"cols\":10,\"difficulty\":\"EASY\"}");
+        check("POST /api/maze/generate rejects dimensions > 100 with HTTP 400",
+            overBounds.status == 400 && overBounds.body.contains("\"ok\":false"));
+
+        HttpResponse big100 = sendRequest("POST", "/api/maze/generate",
+            "{\"rows\":100,\"cols\":100,\"difficulty\":\"HARD\"}");
+        check("POST /api/maze/generate HARD returns solvable 100x100 maze",
+            big100.status == 200 &&
+            big100.body.contains("\"ok\":true") &&
+            big100.body.contains("\"rows\":100") &&
+            big100.body.contains("\"cols\":100") &&
+            big100.body.contains("\"solvable\":true"));
+
+        HttpResponse solve100 = sendRequest("GET", "/api/solve?algo=BFS", null);
+        check("GET /api/solve?algo=BFS solves 100x100 maze",
+            solve100.status == 200 &&
+            solve100.body.contains("\"ok\":true") &&
+            solve100.body.contains("\"pathFound\":true"));
+
+        String bigSaveName = "phase2-test-100x100";
+        String bigSaveFile = "mazes/" + bigSaveName + ".txt";
+        try {
+            HttpResponse save100 = sendRequest("POST", "/api/maze/save",
+                "{\"name\":\"" + bigSaveName + "\"}");
+            HttpResponse load100 = sendRequest("POST", "/api/maze/load",
+                "{\"name\":\"" + bigSaveName + "\"}");
+            check("POST /api/maze/save & load round-trips 100x100 maze",
+                save100.status == 200 &&
+                load100.status == 200 &&
+                load100.body.contains("\"rows\":100") &&
+                load100.body.contains("\"cols\":100") &&
+                load100.body.contains("\"solvable\":true"));
+        } finally {
+            deleteIfExists(bigSaveFile);
+        }
+
+        // Restore a normal 10x10 maze for subsequent edit/session tests
+        sendRequest("POST", "/api/maze/generate",
+            "{\"rows\":10,\"cols\":10,\"difficulty\":\"MEDIUM\"}");
     }
 
     private static void testDailyChallenge() throws IOException {

@@ -72,6 +72,7 @@ export function createPlaybackController({
   let visitedIndex = 0;
   let waveAccum = 0;
   let waveRate = 16;
+  let activeStepDuration = STEP_DURATION;
   let stepIndex = 0;
   let stepT = 0;
 
@@ -94,6 +95,7 @@ export function createPlaybackController({
   let replayPlayerYaw = 0;
   let replayOptYaw = 0;
   let replayElapsedSteps = 0;
+  let replayStepDuration = STEP_DURATION;
 
   const tempWorldPos = new THREE.Vector3();
   const tempFromPos = new THREE.Vector3();
@@ -403,7 +405,9 @@ export function createPlaybackController({
     visitedOrder = Array.isArray(result.visitedOrder) ? result.visitedOrder : [];
     solvePath = Array.isArray(result.path) ? result.path : [];
     directions = Array.isArray(result.directions) ? result.directions : [];
-    waveRate = Math.max(10, Math.min(72, visitedOrder.length / 3.4));
+    waveRate = Math.max(10, visitedOrder.length / 3.8);
+    const pathSteps = Math.max(1, solvePath.length - 1);
+    activeStepDuration = pathSteps > 80 ? Math.max(0.015, Math.min(STEP_DURATION, 15.0 / pathSteps)) : STEP_DURATION;
 
     resetSolveVisuals({ snapCamera: true });
     return getSnapshot();
@@ -549,6 +553,8 @@ export function createPlaybackController({
     replayHeroId = heroId || 'knight';
     moveHistory = Array.isArray(history) ? history.slice() : [];
     optimalPath = Array.isArray(optPath) ? optPath.slice() : [];
+    const maxReplayLen = Math.max(moveHistory.length - 1, optimalPath.length - 1, 1);
+    replayStepDuration = maxReplayLen > 80 ? Math.max(0.015, Math.min(STEP_DURATION, 15.0 / maxReplayLen)) : STEP_DURATION;
     showOptimalGhost = Boolean(showOptimal);
     if (speed < 1) speed = 1;
 
@@ -713,7 +719,7 @@ export function createPlaybackController({
     }
 
     if (phase === 'traversing') {
-      stepT += (dt * speed) / STEP_DURATION;
+      stepT += (dt * speed) / activeStepDuration;
       let stepChanged = false;
 
       while (stepT >= 1 && stepIndex < solvePath.length - 1) {
@@ -769,7 +775,7 @@ export function createPlaybackController({
       return;
     }
 
-    const deltaSteps = (dt * speed) / STEP_DURATION;
+    const deltaSteps = (dt * speed) / replayStepDuration;
     replayElapsedSteps += deltaSteps;
     let stateChanged = false;
 

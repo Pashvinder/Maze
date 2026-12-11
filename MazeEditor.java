@@ -1,3 +1,9 @@
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.FileReader;
+import java.io.IOException;
+
 public class MazeEditor {
 
     public static char[][] copyGrid(Maze maze) {
@@ -99,6 +105,83 @@ public class MazeEditor {
         if ((row == start.getRow() && col == start.getCol()) ||
             (row == end.getRow() && col == end.getCol())) {
             throw new IllegalArgumentException("Cannot modify Start or End cell.");
+        }
+    }
+
+    public static Maze loadMazeExtended(String filePath, int minSize, int maxSize)
+        throws IOException, InvalidMazeException {
+        if (filePath == null || filePath.trim().isEmpty()) {
+            throw new InvalidMazeException("Maze file path is required.");
+        }
+
+        File file = new File(filePath);
+        if (!file.exists()) {
+            throw new FileNotFoundException("Maze file not found: " + filePath);
+        }
+
+        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+            String header = reader.readLine();
+            if (header == null) {
+                throw new InvalidMazeException("Maze file is empty.");
+            }
+
+            String[] parts = header.trim().split("\\s+");
+            if (parts.length != 2) {
+                throw new InvalidMazeException("Header must contain two integers: rows and columns.");
+            }
+
+            int rows;
+            int cols;
+            try {
+                rows = Integer.parseInt(parts[0]);
+                cols = Integer.parseInt(parts[1]);
+            } catch (NumberFormatException e) {
+                throw new InvalidMazeException("Dimensions must be numeric integers.");
+            }
+
+            if (rows < minSize || rows > maxSize || cols < minSize || cols > maxSize) {
+                throw new InvalidMazeException("Dimensions must be between " + minSize + " and " + maxSize + ".");
+            }
+
+            char[][] grid = new char[rows][cols];
+            Position start = null;
+            Position end = null;
+            int sCount = 0;
+            int eCount = 0;
+
+            for (int r = 0; r < rows; r++) {
+                String line = reader.readLine();
+                if (line == null) {
+                    throw new InvalidMazeException("File has fewer rows than expected: " + rows);
+                }
+                if (line.length() != cols) {
+                    throw new InvalidMazeException("Row " + (r + 1) + " length does not match column count: " + cols);
+                }
+
+                for (int c = 0; c < cols; c++) {
+                    char ch = line.charAt(c);
+                    if (ch != 'S' && ch != 'E' && ch != '#' && ch != '.') {
+                        throw new InvalidMazeException("Invalid character '" + ch + "' in maze.");
+                    }
+                    if (ch == 'S') {
+                        sCount++;
+                        start = new Position(r, c);
+                    } else if (ch == 'E') {
+                        eCount++;
+                        end = new Position(r, c);
+                    }
+                    grid[r][c] = ch;
+                }
+            }
+
+            if (sCount != 1) {
+                throw new InvalidMazeException("Maze must contain exactly one start ('S'). Found: " + sCount);
+            }
+            if (eCount != 1) {
+                throw new InvalidMazeException("Maze must contain exactly one destination ('E'). Found: " + eCount);
+            }
+
+            return new Maze(grid, start, end);
         }
     }
 }

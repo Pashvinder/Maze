@@ -179,6 +179,44 @@ public class Phase1Test {
         Maze seeded1 = LevelGenerator.generateWithSeed(7, 7, 0.25, 42L);
         Maze seeded2 = LevelGenerator.generateWithSeed(7, 7, 0.25, 42L);
         check("LevelGenerator.generateWithSeed is deterministic", gridsEqual(seeded1, seeded2));
+
+        long t0 = System.currentTimeMillis();
+        Maze hard100 = LevelGenerator.generateByDifficulty(100, 100, "HARD");
+        long elapsed100 = System.currentTimeMillis() - t0;
+        SearchResult hard100Bfs = PathFinder.bfs(hard100);
+        check("LevelGenerator generates solvable 100x100 HARD maze quickly",
+            hard100.getRows() == 100 &&
+            hard100.getCols() == 100 &&
+            hard100Bfs.isPathFound() &&
+            elapsed100 < 2000L);
+
+        Maze daily100A = LevelGenerator.generateDailyChallenge(100, 100, "2026-12-10");
+        Maze daily100B = LevelGenerator.generateDailyChallenge(100, 100, "2026-12-10");
+        check("LevelGenerator 100x100 daily challenge is deterministic and solvable",
+            gridsEqual(daily100A, daily100B) && PathFinder.bfs(daily100A).isPathFound());
+
+        boolean rejectedOverMax = false;
+        try {
+            LevelGenerator.generateByDifficulty(101, 10, "EASY");
+        } catch (IllegalArgumentException e) {
+            rejectedOverMax = true;
+        }
+        check("LevelGenerator rejects dimensions over 100", rejectedOverMax);
+
+        String bigMazePath = "mazes/phase1-test-100x100.txt";
+        File bigMazeFile = new File(bigMazePath);
+        try {
+            MazeFileHandler.saveMaze(hard100, bigMazePath);
+            Maze loaded100 = MazeEditor.loadMazeExtended(bigMazePath, LevelGenerator.MIN_SIZE, LevelGenerator.MAX_SIZE);
+            check("MazeEditor.loadMazeExtended loads saved 100x100 maze cleanly",
+                gridsEqual(hard100, loaded100) && PathFinder.bfs(loaded100).isPathFound());
+        } catch (Exception e) {
+            check("MazeEditor.loadMazeExtended loads saved 100x100 maze cleanly", false);
+        } finally {
+            if (bigMazeFile.exists()) {
+                bigMazeFile.delete();
+            }
+        }
     }
 
     private static void testPathCounter() {

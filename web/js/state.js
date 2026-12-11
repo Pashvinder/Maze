@@ -200,10 +200,10 @@ export function createAppState() {
   function setMazeConfig(partial = {}) {
     const next = { ...state.mazeConfig };
     if (partial.rows !== undefined) {
-      next.rows = Math.max(5, Math.min(20, Math.round(Number(partial.rows) || 10)));
+      next.rows = Math.max(5, Math.min(100, Math.round(Number(partial.rows) || 10)));
     }
     if (partial.cols !== undefined) {
-      next.cols = Math.max(5, Math.min(20, Math.round(Number(partial.cols) || 10)));
+      next.cols = Math.max(5, Math.min(100, Math.round(Number(partial.cols) || 10)));
     }
     if (partial.difficulty !== undefined) {
       const upper = String(partial.difficulty).toUpperCase();

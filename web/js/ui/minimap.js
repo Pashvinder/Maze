@@ -1,8 +1,11 @@
 /**
  * Crisp 2D <canvas> minimap for MazeQuest 3D.
  * Renders maze walls, floor, Start, Exit, visited trail, Hint marker,
- * directional player arrow, and Fog of War visibility / memory dimming.
+ * directional player arrow, Fog of War visibility / memory dimming,
+ * and automatic 25x25 player-centered radar window on mazes > 25x25.
  */
+
+const RADAR_WINDOW = 25;
 
 function getGridChar(grid, r, c) {
   const row = grid[r];
@@ -27,6 +30,8 @@ export function createMinimap({ canvas }) {
   let overlayActors = null;
   let dirty = true;
   let gridDirty = true;
+  let cachedViewR0 = -999;
+  let cachedViewC0 = -999;
 
   function syncCanvasResolution() {
     const rect = canvas.getBoundingClientRect();
@@ -80,6 +85,8 @@ export function createMinimap({ canvas }) {
     playerFloatPos = session && session.playerPos
       ? { row: session.playerPos.row, col: session.playerPos.col }
       : null;
+    cachedViewR0 = -999;
+    cachedViewC0 = -999;
     recordExploration(currentSession);
     dirty = true;
     gridDirty = true;
@@ -144,23 +151,58 @@ export function createMinimap({ canvas }) {
     dirty = true;
   }
 
-  function rebuildGridCache(cssW, cssH, dpr, originX, originY, gridW, gridH, cellSize) {
+  function computeRadarWindow(maze) {
+    const rows = maze.rows;
+    const cols = maze.cols;
+    const isRadar = rows > RADAR_WINDOW || cols > RADAR_WINDOW;
+    const winRows = rows > RADAR_WINDOW ? RADAR_WINDOW : rows;
+    const winCols = cols > RADAR_WINDOW ? RADAR_WINDOW : cols;
+
+    let focusR = 0;
+    let focusC = 0;
+    if (playerFloatPos) {
+      focusR = playerFloatPos.row;
+      focusC = playerFloatPos.col;
+    } else if (overlayActors && overlayActors.length > 0) {
+      focusR = overlayActors[0].row;
+      focusC = overlayActors[0].col;
+    } else if (currentSession && currentSession.playerPos) {
+      focusR = currentSession.playerPos.row;
+      focusC = currentSession.playerPos.col;
+    } else if (maze.start) {
+      focusR = maze.start.row;
+      focusC = maze.start.col;
+    }
+
+    const viewR0 = rows > RADAR_WINDOW
+      ? Math.max(0, Math.min(rows - winRows, focusR - (winRows - 1) * 0.5))
+      : 0;
+    const viewC0 = cols > RADAR_WINDOW
+      ? Math.max(0, Math.min(cols - winCols, focusC - (winCols - 1) * 0.5))
+      : 0;
+
+    return { isRadar, winRows, winCols, viewR0, viewC0 };
+  }
+
+  function rebuildGridCache(cssW, cssH, dpr, originX, originY, gridW, gridH, cellSize, winInfo) {
     const maze = currentSession.maze;
     const rows = maze.rows;
     const cols = maze.cols;
     const grid = maze.grid;
     const fogOfWar = Boolean(currentSession.fogOfWar);
     const visibleCells = currentSession.visibleCells || null;
+    const { winRows, winCols, viewR0, viewC0 } = winInfo;
 
     gridCacheCtx.save();
     gridCacheCtx.scale(dpr, dpr);
-    gridCacheCtx.fillStyle = '#0c0c0d';
+    gridCacheCtx.fillStyle = '#14171c';
     gridCacheCtx.fillRect(0, 0, cssW, cssH);
 
-    // Outer 1px border around maze footprint
-    gridCacheCtx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-    gridCacheCtx.lineWidth = 1;
-    gridCacheCtx.strokeRect(originX - 0.5, originY - 0.5, gridW + 1, gridH + 1);
+    // Clip cells strictly to the radar frame
+    gridCacheCtx.save();
+    gridCacheCtx.beginPath();
+    gridCacheCtx.rect(originX, originY, gridW, gridH);
+    gridCacheCtx.clip();
 
     const visitedSet = new Set();
     if (Array.isArray(currentSession.moveHistory)) {
@@ -170,10 +212,15 @@ export function createMinimap({ canvas }) {
       }
     }
 
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const x = originX + c * cellSize;
-        const y = originY + r * cellSize;
+    const rStart = Math.max(0, Math.floor(viewR0));
+    const rEnd = Math.min(rows - 1, Math.ceil(viewR0 + winRows));
+    const cStart = Math.max(0, Math.floor(viewC0));
+    const cEnd = Math.min(cols - 1, Math.ceil(viewC0 + winCols));
+
+    for (let r = rStart; r <= rEnd; r++) {
+      for (let c = cStart; c <= cEnd; c++) {
+        const x = originX + (c - viewC0) * cellSize;
+        const y = originY + (r - viewR0) * cellSize;
         const ch = getGridChar(grid, r, c);
         const key = `${r},${c}`;
 
@@ -183,60 +230,60 @@ export function createMinimap({ canvas }) {
 
         if (fogOfWar && !isVisible) {
           if (isVisited || isExplored) {
-            gridCacheCtx.fillStyle = ch === '#' ? '#1b1c1f' : '#111214';
+            gridCacheCtx.fillStyle = ch === '#' ? '#262b33' : '#181c22';
             gridCacheCtx.fillRect(x, y, cellSize, cellSize);
 
             if (isVisited && ch !== '#') {
-              gridCacheCtx.fillStyle = 'rgba(224, 180, 103, 0.25)';
+              gridCacheCtx.fillStyle = 'rgba(124, 156, 191, 0.35)';
               const dotR = Math.max(1.2, cellSize * 0.14);
               gridCacheCtx.beginPath();
               gridCacheCtx.arc(x + cellSize * 0.5, y + cellSize * 0.5, dotR, 0, Math.PI * 2);
               gridCacheCtx.fill();
             }
           } else {
-            gridCacheCtx.fillStyle = '#080809';
+            gridCacheCtx.fillStyle = '#0e1115';
             gridCacheCtx.fillRect(x, y, cellSize, cellSize);
           }
           continue;
         }
 
         if (ch === '#') {
-          gridCacheCtx.fillStyle = '#383b42';
+          gridCacheCtx.fillStyle = '#3b424c';
           gridCacheCtx.fillRect(x, y, cellSize, cellSize);
-          gridCacheCtx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+          gridCacheCtx.fillStyle = 'rgba(232, 230, 225, 0.08)';
           gridCacheCtx.fillRect(x, y, cellSize, Math.max(1, Math.floor(cellSize * 0.16)));
         } else {
-          gridCacheCtx.fillStyle = '#18191c';
+          gridCacheCtx.fillStyle = '#1b1f24';
           gridCacheCtx.fillRect(x, y, cellSize, cellSize);
-          gridCacheCtx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+          gridCacheCtx.strokeStyle = 'rgba(232, 230, 225, 0.05)';
           gridCacheCtx.lineWidth = 0.5;
           gridCacheCtx.strokeRect(x, y, cellSize, cellSize);
 
           if (ch === 'S') {
-            gridCacheCtx.fillStyle = 'rgba(88, 204, 140, 0.26)';
-            gridCacheCtx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
-            gridCacheCtx.strokeStyle = '#58cc8c';
+            gridCacheCtx.fillStyle = 'rgba(124, 156, 191, 0.30)';
+            gridCacheCtx.fillRect(x + 1, y + 1, Math.max(1, cellSize - 2), Math.max(1, cellSize - 2));
+            gridCacheCtx.strokeStyle = '#7C9CBF';
             gridCacheCtx.lineWidth = 1;
-            gridCacheCtx.strokeRect(x + 1.5, y + 1.5, cellSize - 3, cellSize - 3);
+            gridCacheCtx.strokeRect(x + 1, y + 1, Math.max(1, cellSize - 2), Math.max(1, cellSize - 2));
           } else if (ch === 'E') {
-            gridCacheCtx.fillStyle = 'rgba(224, 180, 103, 0.30)';
-            gridCacheCtx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
-            gridCacheCtx.strokeStyle = '#f2c166';
+            gridCacheCtx.fillStyle = 'rgba(192, 138, 114, 0.36)';
+            gridCacheCtx.fillRect(x + 1, y + 1, Math.max(1, cellSize - 2), Math.max(1, cellSize - 2));
+            gridCacheCtx.strokeStyle = '#C08A72';
             gridCacheCtx.lineWidth = 1.25;
-            gridCacheCtx.strokeRect(x + 1.5, y + 1.5, cellSize - 3, cellSize - 3);
+            gridCacheCtx.strokeRect(x + 1, y + 1, Math.max(1, cellSize - 2), Math.max(1, cellSize - 2));
           } else if (overlayVisitedMap.has(key)) {
             const layer = overlayVisitedMap.get(key);
             if (layer === 'dfs') {
-              gridCacheCtx.fillStyle = 'rgba(245, 158, 11, 0.42)';
+              gridCacheCtx.fillStyle = 'rgba(192, 138, 114, 0.45)';
             } else if (layer === 'both') {
-              gridCacheCtx.fillStyle = 'rgba(22, 163, 74, 0.50)';
+              gridCacheCtx.fillStyle = 'rgba(143, 173, 158, 0.52)';
             } else {
-              gridCacheCtx.fillStyle = 'rgba(56, 189, 248, 0.42)';
+              gridCacheCtx.fillStyle = 'rgba(124, 156, 191, 0.45)';
             }
-            gridCacheCtx.fillRect(x + 1, y + 1, Math.max(1, cellSize - 2), Math.max(1, cellSize - 2));
+            gridCacheCtx.fillRect(x + 0.5, y + 0.5, Math.max(1, cellSize - 1), Math.max(1, cellSize - 1));
           } else if (isVisited) {
-            gridCacheCtx.fillStyle = 'rgba(224, 180, 103, 0.65)';
-            const dotR = Math.max(1.5, cellSize * 0.16);
+            gridCacheCtx.fillStyle = 'rgba(124, 156, 191, 0.65)';
+            const dotR = Math.max(1.2, cellSize * 0.16);
             gridCacheCtx.beginPath();
             gridCacheCtx.arc(x + cellSize * 0.5, y + cellSize * 0.5, dotR, 0, Math.PI * 2);
             gridCacheCtx.fill();
@@ -246,7 +293,61 @@ export function createMinimap({ canvas }) {
     }
 
     gridCacheCtx.restore();
+
+    // Outer 1px border around maze/radar viewport
+    gridCacheCtx.strokeStyle = 'rgba(232, 230, 225, 0.16)';
+    gridCacheCtx.lineWidth = 1;
+    gridCacheCtx.strokeRect(originX - 0.5, originY - 0.5, gridW + 1, gridH + 1);
+
+    gridCacheCtx.restore();
+    cachedViewR0 = viewR0;
+    cachedViewC0 = viewC0;
     gridDirty = false;
+  }
+
+  function drawExitBorderArrow(originX, originY, gridW, gridH, cellSize, winInfo, exitCell) {
+    if (!exitCell) return;
+    const { viewR0, viewC0, winRows, winCols } = winInfo;
+    const inView =
+      exitCell.row >= viewR0 &&
+      exitCell.row < viewR0 + winRows &&
+      exitCell.col >= viewC0 &&
+      exitCell.col < viewC0 + winCols;
+    if (inView) return;
+
+    const ex = originX + (exitCell.col + 0.5 - viewC0) * cellSize;
+    const ey = originY + (exitCell.row + 0.5 - viewR0) * cellSize;
+    const cx = originX + gridW * 0.5;
+    const cy = originY + gridH * 0.5;
+    const dx = ex - cx;
+    const dy = ey - cy;
+    if (Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) return;
+
+    const halfW = gridW * 0.5 - 6;
+    const halfH = gridH * 0.5 - 6;
+    const scaleX = Math.abs(dx) > 1e-4 ? halfW / Math.abs(dx) : 1e9;
+    const scaleY = Math.abs(dy) > 1e-4 ? halfH / Math.abs(dy) : 1e9;
+    const scale = Math.min(scaleX, scaleY);
+
+    const ax = cx + dx * scale;
+    const ay = cy + dy * scale;
+    const angle = Math.atan2(dy, dx);
+
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(angle);
+    ctx.fillStyle = '#C08A72';
+    ctx.strokeStyle = '#1B1F24';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(6, 0);
+    ctx.lineTo(-4.5, -4.5);
+    ctx.lineTo(-2.2, 0);
+    ctx.lineTo(-4.5, 4.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   function render(elapsedSec = 0) {
@@ -258,28 +359,32 @@ export function createMinimap({ canvas }) {
     if (!currentSession || !currentSession.maze || !currentSession.maze.grid) {
       ctx.save();
       ctx.scale(dpr, dpr);
-      ctx.fillStyle = '#0c0c0d';
+      ctx.fillStyle = '#14171c';
       ctx.fillRect(0, 0, cssW, cssH);
       ctx.restore();
       return;
     }
 
     const maze = currentSession.maze;
-    const rows = maze.rows;
-    const cols = maze.cols;
     const fogOfWar = Boolean(currentSession.fogOfWar);
+    const winInfo = computeRadarWindow(maze);
+    const { winRows, winCols, viewR0, viewC0, isRadar } = winInfo;
 
     const pad = 8;
     const availW = cssW - pad * 2;
     const availH = cssH - pad * 2;
-    const cellSize = Math.floor(Math.min(availW / cols, availH / rows));
-    const gridW = cellSize * cols;
-    const gridH = cellSize * rows;
+    const cellSize = Math.floor(Math.min(availW / winCols, availH / winRows));
+    const gridW = cellSize * winCols;
+    const gridH = cellSize * winRows;
     const originX = Math.floor((cssW - gridW) * 0.5);
     const originY = Math.floor((cssH - gridH) * 0.5);
 
-    if (gridDirty) {
-      rebuildGridCache(cssW, cssH, dpr, originX, originY, gridW, gridH, cellSize);
+    if (
+      gridDirty ||
+      Math.abs(viewR0 - cachedViewR0) > 0.005 ||
+      Math.abs(viewC0 - cachedViewC0) > 0.005
+    ) {
+      rebuildGridCache(cssW, cssH, dpr, originX, originY, gridW, gridH, cellSize, winInfo);
     }
 
     ctx.save();
@@ -287,17 +392,23 @@ export function createMinimap({ canvas }) {
     ctx.drawImage(gridCacheCanvas, 0, 0);
     ctx.scale(dpr, dpr);
 
+    // Clip overlays inside radar bounds
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(originX, originY, gridW, gridH);
+    ctx.clip();
+
     // Draw visited path polyline across explored/visible cells
     if (Array.isArray(currentSession.moveHistory) && currentSession.moveHistory.length > 1) {
-      ctx.strokeStyle = fogOfWar ? 'rgba(224, 180, 103, 0.28)' : 'rgba(224, 180, 103, 0.42)';
+      ctx.strokeStyle = fogOfWar ? 'rgba(124, 156, 191, 0.32)' : 'rgba(124, 156, 191, 0.52)';
       ctx.lineWidth = Math.max(1, cellSize * 0.12);
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       ctx.beginPath();
       for (let i = 0; i < currentSession.moveHistory.length; i++) {
         const p = currentSession.moveHistory[i];
-        const px = originX + (p.col + 0.5) * cellSize;
-        const py = originY + (p.row + 0.5) * cellSize;
+        const px = originX + (p.col + 0.5 - viewC0) * cellSize;
+        const py = originY + (p.row + 0.5 - viewR0) * cellSize;
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }
@@ -310,7 +421,7 @@ export function createMinimap({ canvas }) {
         const pathObj = overlayPaths[pIdx];
         if (!pathObj || !Array.isArray(pathObj.cells) || pathObj.cells.length < 2) continue;
         ctx.save();
-        ctx.strokeStyle = pathObj.color || '#38bdf8';
+        ctx.strokeStyle = pathObj.color || '#7C9CBF';
         ctx.lineWidth = Math.max(1.4, cellSize * (pathObj.widthScale || 0.18));
         ctx.lineJoin = 'round';
         ctx.lineCap = 'round';
@@ -320,8 +431,8 @@ export function createMinimap({ canvas }) {
         ctx.beginPath();
         for (let i = 0; i < pathObj.cells.length; i++) {
           const pt = pathObj.cells[i];
-          const px = originX + (pt.col + 0.5) * cellSize;
-          const py = originY + (pt.row + 0.5) * cellSize;
+          const px = originX + (pt.col + 0.5 - viewC0) * cellSize;
+          const py = originY + (pt.row + 0.5 - viewR0) * cellSize;
           if (i === 0) ctx.moveTo(px, py);
           else ctx.lineTo(px, py);
         }
@@ -332,18 +443,18 @@ export function createMinimap({ canvas }) {
 
     // Draw active Hint marker
     if (activeHint) {
-      const hx = originX + (activeHint.col + 0.5) * cellSize;
-      const hy = originY + (activeHint.row + 0.5) * cellSize;
+      const hx = originX + (activeHint.col + 0.5 - viewC0) * cellSize;
+      const hy = originY + (activeHint.row + 0.5 - viewR0) * cellSize;
       const pulse = 0.72 + Math.sin(elapsedSec * 5.0) * 0.28;
       const r = Math.max(3, cellSize * 0.34 * pulse);
 
-      ctx.strokeStyle = '#ffd166';
+      ctx.strokeStyle = '#7C9CBF';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.arc(hx, hy, r, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.fillStyle = 'rgba(255, 209, 102, 0.45)';
+      ctx.fillStyle = 'rgba(124, 156, 191, 0.45)';
       ctx.beginPath();
       ctx.arc(hx, hy, r * 0.55, 0, Math.PI * 2);
       ctx.fill();
@@ -352,12 +463,12 @@ export function createMinimap({ canvas }) {
     // Draw directional Player / Multi-Actor Arrows
     const actorsToDraw = (overlayActors && overlayActors.length > 0)
       ? overlayActors
-      : (playerFloatPos ? [{ row: playerFloatPos.row, col: playerFloatPos.col, yaw: facingYaw, color: '#f5f5f5' }] : []);
+      : (playerFloatPos ? [{ row: playerFloatPos.row, col: playerFloatPos.col, yaw: facingYaw, color: '#E8E6E1' }] : []);
 
     for (let a = 0; a < actorsToDraw.length; a++) {
       const actor = actorsToDraw[a];
-      const px = originX + (actor.col + 0.5) * cellSize;
-      const py = originY + (actor.row + 0.5) * cellSize;
+      const px = originX + (actor.col + 0.5 - viewC0) * cellSize;
+      const py = originY + (actor.row + 0.5 - viewR0) * cellSize;
       const arrowSize = Math.max(3.4, cellSize * (actorsToDraw.length > 1 ? 0.32 : 0.38));
       const angle = Math.atan2(Math.cos(actor.yaw || 0), Math.sin(actor.yaw || 0));
 
@@ -365,8 +476,8 @@ export function createMinimap({ canvas }) {
       ctx.translate(px, py);
       ctx.rotate(angle);
 
-      ctx.fillStyle = actor.color || '#f5f5f5';
-      ctx.strokeStyle = '#0c0c0d';
+      ctx.fillStyle = actor.color || '#E8E6E1';
+      ctx.strokeStyle = '#1B1F24';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.moveTo(arrowSize, 0);
@@ -380,6 +491,13 @@ export function createMinimap({ canvas }) {
       ctx.restore();
     }
 
+    ctx.restore(); // unclip
+
+    // Radar Exit directional arrow when Exit is outside the 25x25 radar window
+    if (isRadar) {
+      drawExitBorderArrow(originX, originY, gridW, gridH, cellSize, winInfo, maze.end);
+    }
+
     ctx.restore();
   }
 
@@ -390,6 +508,7 @@ export function createMinimap({ canvas }) {
     markDirty: () => {
       dirty = true;
       gridDirty = true;
-    }
+    },
+    getWindowInfo: () => (currentSession && currentSession.maze ? computeRadarWindow(currentSession.maze) : null)
   };
 }

@@ -293,10 +293,11 @@ export function createPathVisualizer({ parentGroup, cellSize = CELL_SIZE }) {
       const { layer, cells } = activeEntries[entryPos];
       const colors = getLayerColors(layer);
 
+      const isLargeGrid = Math.max(rows, cols) > 30;
       let lateralOffset = 0;
       let yOffset = 0.032;
-      let stripWidth = 0.34;
-      let nodeScale = 1.0;
+      let stripWidth = isLargeGrid ? 0.56 : 0.34;
+      let nodeScale = isLargeGrid ? 1.35 : 1.0;
 
       if (multiLayer) {
         const orderSlot = entryPos === 0 ? -1 : 1;
@@ -305,8 +306,8 @@ export function createPathVisualizer({ parentGroup, cellSize = CELL_SIZE }) {
           : ((entryPos / Math.max(1, activeEntries.length - 1)) * 2 - 1) * 0.30;
         lateralOffset = spread;
         yOffset = 0.028 + getLayerIndex(layer) * 0.008;
-        stripWidth = 0.22;
-        nodeScale = 0.82;
+        stripWidth = isLargeGrid ? 0.36 : 0.22;
+        nodeScale = isLargeGrid ? 1.15 : 0.82;
       }
 
       const seenNodes = new Set();

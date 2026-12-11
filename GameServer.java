@@ -390,7 +390,7 @@ public class GameServer {
 
         Maze loaded;
         try {
-            loaded = MazeFileHandler.loadMaze(filePath);
+            loaded = MazeEditor.loadMazeExtended(filePath, LevelGenerator.MIN_SIZE, LevelGenerator.MAX_SIZE);
         } catch (FileNotFoundException e) {
             sendJson(exchange, 404, JsonUtil.errorJson("Maze file not found: " + filePath));
             return;
@@ -684,10 +684,10 @@ public class GameServer {
     }
 
     private static void validateMazeDimensions(int rows, int cols) {
-        if (rows < MazeGenerator.MIN_SIZE || rows > MazeGenerator.MAX_SIZE ||
-            cols < MazeGenerator.MIN_SIZE || cols > MazeGenerator.MAX_SIZE) {
+        if (rows < LevelGenerator.MIN_SIZE || rows > LevelGenerator.MAX_SIZE ||
+            cols < LevelGenerator.MIN_SIZE || cols > LevelGenerator.MAX_SIZE) {
             throw new IllegalArgumentException(
-                "Dimensions must be between " + MazeGenerator.MIN_SIZE + " and " + MazeGenerator.MAX_SIZE + ".");
+                "Dimensions must be between " + LevelGenerator.MIN_SIZE + " and " + LevelGenerator.MAX_SIZE + ".");
         }
     }
 

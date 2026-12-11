@@ -66,6 +66,7 @@ export function createRaceController({
 
   let waveAccum = 0;
   let waveRate = 18;
+  let activeStepDuration = STEP_DURATION;
   let lastTickAlgo = 'DFS';
 
   // Per-cell bitmask: 1 = bfs, 2 = dfs, 3 = both
@@ -345,7 +346,9 @@ export function createRaceController({
     dfsRunner.path = Array.isArray(raceData.dfs?.path) ? raceData.dfs.path : [];
 
     const maxVisited = Math.max(bfsRunner.visitedOrder.length, dfsRunner.visitedOrder.length, 1);
-    waveRate = Math.max(10, Math.min(72, maxVisited / 3.6));
+    waveRate = Math.max(10, maxVisited / 3.8);
+    const maxPathSteps = Math.max(bfsRunner.path.length - 1, dfsRunner.path.length - 1, 1);
+    activeStepDuration = maxPathSteps > 80 ? Math.max(0.012, Math.min(STEP_DURATION, 15.0 / maxPathSteps)) : STEP_DURATION;
 
     raceGroup.add(bfsRunner.hero.root, bfsRunner.ring.mesh, dfsRunner.hero.root, dfsRunner.ring.mesh);
     raceGroup.visible = true;
@@ -537,7 +540,7 @@ export function createRaceController({
     }
 
     // 2. Independent head-to-head sprints along solved paths
-    const deltaSteps = (dt * speed) / STEP_DURATION;
+    const deltaSteps = (dt * speed) / activeStepDuration;
     if (advanceRunnerSprint(bfsRunner, deltaSteps, dt)) {
       stateChanged = true;
     }

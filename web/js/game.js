@@ -160,8 +160,8 @@ async function boot() {
   const camera = new THREE.PerspectiveCamera(
     52,
     window.innerWidth / Math.max(1, window.innerHeight),
-    0.1,
-    180
+    0.25,
+    950
   );
 
   // Postprocessing pipeline for High preset
@@ -1510,6 +1510,7 @@ async function boot() {
         },
         animState: activeHero ? activeHero.getState() : null,
         activeGameView,
+        minimapWindow: minimap.getWindowInfo(),
         playback: playbackController.getSnapshot(),
         race: raceController.getSnapshot(),
         pathVis: pathVisualizer.getStats(),
