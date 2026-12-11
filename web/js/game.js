@@ -1028,8 +1028,8 @@ async function boot() {
       });
       minimap.updateState({
         paths: [
-          { cells: optimalPath, color: '#16a34a', widthScale: 0.16 },
-          { cells: moveHistory, color: '#818cf8', widthScale: 0.16, dashed: true }
+          { cells: optimalPath, color: '#7C9CBF', widthScale: 0.16 },
+          { cells: moveHistory, color: '#C08A72', widthScale: 0.16, dashed: true }
         ],
         actors: []
       });

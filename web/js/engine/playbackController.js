@@ -251,7 +251,7 @@ export function createPlaybackController({
         row: playerFloat.row,
         col: playerFloat.col,
         yaw: playerFloat.yaw,
-        color: '#e5e7eb'
+        color: '#E8E6E1'
       });
     }
     if (showOptimalGhost && optFloat) {
@@ -259,7 +259,7 @@ export function createPlaybackController({
         row: optFloat.row,
         col: optFloat.col,
         yaw: optFloat.yaw,
-        color: '#16a34a'
+        color: '#7C9CBF'
       });
     }
 
@@ -268,7 +268,7 @@ export function createPlaybackController({
       const optEnd = replayOptDone ? optimalPath.length : Math.min(optimalPath.length, replayOptStep + 2);
       paths.push({
         cells: optimalPath.slice(0, optEnd),
-        color: '#16a34a',
+        color: '#7C9CBF',
         widthScale: 0.16
       });
     }
@@ -276,7 +276,7 @@ export function createPlaybackController({
       const pEnd = replayPlayerDone ? moveHistory.length : Math.min(moveHistory.length, replayPlayerStep + 2);
       paths.push({
         cells: moveHistory.slice(0, pEnd),
-        color: '#818cf8',
+        color: '#C08A72',
         widthScale: 0.16,
         dashed: true
       });
@@ -320,7 +320,7 @@ export function createPlaybackController({
       fogOfWar: false
     });
     minimap.updateState({
-      actors: [{ row: startCell.row, col: startCell.col, yaw: initialYaw, color: '#f5f5f5' }]
+      actors: [{ row: startCell.row, col: startCell.col, yaw: initialYaw, color: '#E8E6E1' }]
     });
     minimap.render(0);
 
@@ -342,7 +342,7 @@ export function createPlaybackController({
       minimap.updateState({
         paths: [{
           cells: solvePath,
-          color: algoLayer === 'dfs' ? '#f59e0b' : '#38bdf8'
+          color: algoLayer === 'dfs' ? '#C08A72' : '#7C9CBF'
         }]
       });
     }
@@ -379,7 +379,7 @@ export function createPlaybackController({
       animState: 'victory'
     });
     minimap.updateState({
-      actors: [{ row: endCell.row, col: endCell.col, yaw: endYaw, color: '#f5f5f5' }]
+      actors: [{ row: endCell.row, col: endCell.col, yaw: endYaw, color: '#E8E6E1' }]
     });
     minimap.render(0);
     emitStateChange();
@@ -426,7 +426,7 @@ export function createPlaybackController({
       minimap.updateState({
         paths: [{
           cells: solvePath,
-          color: algoLayer === 'dfs' ? '#f59e0b' : '#38bdf8'
+          color: algoLayer === 'dfs' ? '#C08A72' : '#7C9CBF'
         }]
       });
     }
@@ -521,8 +521,8 @@ export function createPlaybackController({
     const token = replayToken;
     const ghost = await characterManager.createHero(replayHeroId, null, {
       ghost: {
-        color: 0xdcfce7,
-        emissive: 0x16a34a,
+        color: 0xdce7f5,
+        emissive: 0x7C9CBF,
         emissiveIntensity: 1.0,
         opacity: 0.56
       }
@@ -532,7 +532,7 @@ export function createPlaybackController({
       return;
     }
     optimalGhost = ghost;
-    optimalGhostRing = createFootRing(0x16a34a);
+    optimalGhostRing = createFootRing(0x7C9CBF);
     replayGroup.add(optimalGhost.root, optimalGhostRing.mesh);
   }
 
@@ -574,8 +574,8 @@ export function createPlaybackController({
 
     const ghost = await characterManager.createHero(replayHeroId, null, {
       ghost: {
-        color: 0xe0f2fe,
-        emissive: 0x38bdf8,
+        color: 0xf0e4dd,
+        emissive: 0xC08A72,
         emissiveIntensity: 0.95,
         opacity: 0.60
       }
@@ -586,7 +586,7 @@ export function createPlaybackController({
     }
 
     playerGhost = ghost;
-    playerGhostRing = createFootRing(0xe5e7eb);
+    playerGhostRing = createFootRing(0xE8E6E1);
     replayGroup.add(playerGhost.root, playerGhostRing.mesh);
     replayGroup.visible = true;
 
@@ -751,7 +751,7 @@ export function createPlaybackController({
           row: from.row + (to.row - from.row) * stepT,
           col: from.col + (to.col - from.col) * stepT,
           yaw,
-          color: '#f5f5f5'
+          color: '#E8E6E1'
         }]
       });
       minimap.render(elapsed);

@@ -6,19 +6,35 @@
   <title>MazeQuest 3D — Phase 2 API Console</title>
   <link rel="icon" type="image/png" href="./favicon.png">
   <style>
+    @font-face {
+      font-family: "Google Sans";
+      src: url("./assets/fonts/google-sans-latin-ext.woff2") format("woff2");
+      font-weight: 400 700;
+      font-style: normal;
+      font-display: swap;
+      unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D1, U+02D7, U+02DE, U+02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+    }
+
+    @font-face {
+      font-family: "Google Sans";
+      src: url("./assets/fonts/google-sans-latin.woff2") format("woff2");
+      font-weight: 400 700;
+      font-style: normal;
+      font-display: swap;
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+
     :root {
-      --bg: #0b111e;
-      --panel: #131c2e;
-      --panel-alt: #182338;
-      --border: #273652;
-      --text: #e6edf7;
-      --muted: #8fa3c2;
-      --accent: #38bdf8;
-      --accent-dark: #0284c7;
-      --green: #22c55e;
-      --amber: #f59e0b;
-      --red: #ef4444;
-      --purple: #a855f7;
+      --bg: #1B1F24;
+      --surface: #262B32;
+      --surface-hover: #2E343D;
+      --primary: #7C9CBF;
+      --secondary: #C08A72;
+      --text: #E8E6E1;
+      --muted: #A3ABB5;
+      --border: rgba(232, 230, 225, 0.12);
+      --border-strong: rgba(232, 230, 225, 0.22);
+      --danger: #D98276;
     }
 
     * {
@@ -28,10 +44,11 @@
     body {
       margin: 0;
       padding: 20px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: "Google Sans", system-ui, -apple-system, sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.45;
+      font-variant-numeric: tabular-nums;
     }
 
     header {
@@ -49,29 +66,30 @@
     h1 {
       margin: 0;
       font-size: 1.35rem;
-      letter-spacing: 0.02em;
+      letter-spacing: 0.01em;
+      font-weight: 600;
     }
 
     .badge {
       padding: 5px 10px;
-      border-radius: 999px;
+      border-radius: 8px;
       font-size: 0.82rem;
       font-weight: 600;
-      background: var(--panel-alt);
+      background: var(--surface);
       border: 1px solid var(--border);
       color: var(--muted);
     }
 
     .badge.ok {
-      color: #86efac;
-      border-color: rgba(34, 197, 94, 0.45);
-      background: rgba(34, 197, 94, 0.12);
+      color: var(--primary);
+      border-color: var(--primary);
+      background: rgba(124, 156, 191, 0.12);
     }
 
     .badge.err {
-      color: #fca5a5;
-      border-color: rgba(239, 68, 68, 0.45);
-      background: rgba(239, 68, 68, 0.12);
+      color: var(--danger);
+      border-color: var(--danger);
+      background: rgba(217, 130, 118, 0.12);
     }
 
     .layout {
@@ -89,19 +107,20 @@
     }
 
     .card {
-      background: var(--panel);
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: 8px;
       padding: 16px;
       margin-bottom: 16px;
     }
 
     .card h2 {
       margin: 0 0 12px 0;
-      font-size: 1rem;
-      color: var(--accent);
+      font-size: 0.92rem;
+      color: var(--text-muted, var(--muted));
       text-transform: uppercase;
-      letter-spacing: 0.05em;
+      letter-spacing: 0.06em;
+      font-weight: 600;
     }
 
     .controls-row {
@@ -123,12 +142,13 @@
     input[type="text"],
     input[type="number"],
     input[type="date"] {
-      background: var(--panel-alt);
+      background: var(--bg);
       color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
       padding: 6px 9px;
       font-size: 0.88rem;
+      font-family: inherit;
     }
 
     input[type="number"] {
@@ -136,29 +156,36 @@
     }
 
     button {
-      background: var(--panel-alt);
+      background: transparent;
       color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
       padding: 7px 12px;
       font-size: 0.86rem;
-      font-weight: 600;
+      font-weight: 500;
+      font-family: inherit;
       cursor: pointer;
     }
 
     button:hover {
-      border-color: var(--accent);
-      background: #1f2e48;
+      border-color: var(--primary);
+      background: var(--surface-hover);
+    }
+
+    button:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
     }
 
     button.primary {
-      background: var(--accent-dark);
-      border-color: var(--accent);
-      color: #fff;
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--bg);
+      font-weight: 600;
     }
 
     button.primary:hover {
-      background: #0369a1;
+      background: #8eadd0;
     }
 
     .meta-strip {
@@ -177,7 +204,7 @@
     .maze-wrap {
       overflow: auto;
       padding: 8px;
-      background: #090e18;
+      background: var(--bg);
       border: 1px solid var(--border);
       border-radius: 8px;
       display: flex;
@@ -198,55 +225,54 @@
       font-size: 0.78rem;
       font-weight: 700;
       border-radius: 4px;
-      background: #172236;
-      color: #7c93b8;
+      background: var(--surface);
+      color: var(--muted);
       position: relative;
       user-select: none;
     }
 
     .cell.wall {
-      background: #334155;
-      color: #94a3b8;
+      background: #3d4450;
+      color: var(--muted);
     }
 
     .cell.start {
-      background: rgba(34, 197, 94, 0.28);
-      border: 1px solid var(--green);
-      color: #bbf7d0;
+      background: rgba(124, 156, 191, 0.25);
+      border: 1px solid var(--primary);
+      color: var(--text);
     }
 
     .cell.end {
-      background: rgba(245, 158, 11, 0.28);
-      border: 1px solid var(--amber);
-      color: #fde68a;
+      background: rgba(192, 138, 114, 0.25);
+      border: 1px solid var(--secondary);
+      color: var(--text);
     }
 
     .cell.visited {
-      background: rgba(56, 189, 248, 0.22);
-      color: #bae6fd;
+      background: rgba(124, 156, 191, 0.18);
+      color: var(--text);
     }
 
     .cell.path {
-      background: rgba(168, 85, 247, 0.36);
-      border: 1px solid var(--purple);
-      color: #f3e8ff;
+      background: rgba(192, 138, 114, 0.32);
+      border: 1px solid var(--secondary);
+      color: var(--text);
     }
 
     .cell.hint {
-      outline: 2px dashed #fde047;
+      outline: 2px dashed var(--primary);
       outline-offset: -2px;
     }
 
     .cell.player {
-      background: #0284c7;
-      color: #fff;
-      box-shadow: 0 0 0 2px #7dd3fc inset;
+      background: var(--primary);
+      color: var(--bg);
     }
 
     .cell.fog-hidden {
-      background: #060911;
-      color: #202a3c;
-      border-color: #111827;
+      background: #14171c;
+      color: #2f353f;
+      border-color: var(--border);
     }
 
     .wasd-pad {
@@ -263,20 +289,20 @@
     .status-line {
       font-size: 0.88rem;
       padding: 8px 10px;
-      border-radius: 6px;
-      background: var(--panel-alt);
+      border-radius: 8px;
+      background: var(--bg);
       border: 1px solid var(--border);
       margin-bottom: 10px;
     }
 
     pre {
       margin: 0;
-      background: #090e18;
+      background: var(--bg);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 12px;
       font-size: 0.79rem;
-      color: #cbd5e1;
+      color: var(--text);
       max-height: 330px;
       overflow: auto;
       white-space: pre-wrap;

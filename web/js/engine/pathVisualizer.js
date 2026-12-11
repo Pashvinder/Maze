@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import { CELL_SIZE } from './mazeRenderer.js';
 
 const LAYER_COLORS = {
-  bfs: new THREE.Color('#38bdf8'),
-  dfs: new THREE.Color('#f59e0b'),
-  both: new THREE.Color('#16a34a'),
-  optimal: new THREE.Color('#16a34a'),
-  playerStrip: new THREE.Color('#4f46e5'),
-  playerNode: new THREE.Color('#e5e7eb')
+  bfs: new THREE.Color('#7C9CBF'),
+  dfs: new THREE.Color('#C08A72'),
+  both: new THREE.Color('#8FAB9A'),
+  optimal: new THREE.Color('#7C9CBF'),
+  playerStrip: new THREE.Color('#C08A72'),
+  playerNode: new THREE.Color('#E8E6E1')
 };
 
 const VISITED_CODE = {

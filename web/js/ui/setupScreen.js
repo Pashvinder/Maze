@@ -105,7 +105,7 @@ export function createSetupScreen({
             </section>
 
             <div class="setup-gen-actions">
-              <button id="setupGenerateBtn" type="button" class="btn btn-primary">Generate Maze</button>
+              <button id="setupGenerateBtn" type="button" class="btn">Generate Maze</button>
               <button id="setupDailyBtn" type="button" class="btn">Daily Challenge</button>
             </div>
 

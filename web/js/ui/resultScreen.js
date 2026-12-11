@@ -63,7 +63,7 @@ function drawComparisonCanvas(canvas, session) {
   ctx.save();
   ctx.scale(dpr, dpr);
 
-  ctx.fillStyle = '#0c0c0d';
+  ctx.fillStyle = '#14171c';
   ctx.fillRect(0, 0, cssW, cssH);
 
   const maze = session.maze;
@@ -78,7 +78,7 @@ function drawComparisonCanvas(canvas, session) {
   const originX = Math.floor((cssW - gridW) * 0.5);
   const originY = Math.floor((cssH - gridH) * 0.5);
 
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.strokeStyle = 'rgba(232, 230, 225, 0.14)';
   ctx.lineWidth = 1;
   ctx.strokeRect(originX - 0.5, originY - 0.5, gridW + 1, gridH + 1);
 
@@ -89,29 +89,37 @@ function drawComparisonCanvas(canvas, session) {
       const ch = getGridChar(grid, r, c);
 
       if (ch === '#') {
-        ctx.fillStyle = '#383b42';
+        ctx.fillStyle = '#3d4450';
         ctx.fillRect(x, y, cellSize, cellSize);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
-        ctx.fillRect(x, y, cellSize, Math.max(1, Math.floor(cellSize * 0.16)));
+        if (cellSize >= 6) {
+          ctx.fillStyle = 'rgba(232, 230, 225, 0.06)';
+          ctx.fillRect(x, y, cellSize, Math.max(1, Math.floor(cellSize * 0.16)));
+        }
       } else {
-        ctx.fillStyle = '#18191c';
+        ctx.fillStyle = '#1b1f24';
         ctx.fillRect(x, y, cellSize, cellSize);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
-        ctx.lineWidth = 0.5;
-        ctx.strokeRect(x, y, cellSize, cellSize);
+        if (cellSize >= 6) {
+          ctx.strokeStyle = 'rgba(232, 230, 225, 0.05)';
+          ctx.lineWidth = 0.5;
+          ctx.strokeRect(x, y, cellSize, cellSize);
+        }
 
         if (ch === 'S') {
-          ctx.fillStyle = 'rgba(88, 204, 140, 0.28)';
-          ctx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
-          ctx.strokeStyle = '#58cc8c';
+          ctx.fillStyle = 'rgba(124, 156, 191, 0.28)';
+          ctx.fillRect(x + 1, y + 1, Math.max(1, cellSize - 2), Math.max(1, cellSize - 2));
+          ctx.strokeStyle = '#7C9CBF';
           ctx.lineWidth = 1;
-          ctx.strokeRect(x + 1.5, y + 1.5, cellSize - 3, cellSize - 3);
+          if (cellSize >= 5) {
+            ctx.strokeRect(x + 1.5, y + 1.5, cellSize - 3, cellSize - 3);
+          }
         } else if (ch === 'E') {
-          ctx.fillStyle = 'rgba(224, 180, 103, 0.30)';
-          ctx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
-          ctx.strokeStyle = '#f2c166';
+          ctx.fillStyle = 'rgba(192, 138, 114, 0.30)';
+          ctx.fillRect(x + 1, y + 1, Math.max(1, cellSize - 2), Math.max(1, cellSize - 2));
+          ctx.strokeStyle = '#C08A72';
           ctx.lineWidth = 1.25;
-          ctx.strokeRect(x + 1.5, y + 1.5, cellSize - 3, cellSize - 3);
+          if (cellSize >= 5) {
+            ctx.strokeRect(x + 1.5, y + 1.5, cellSize - 3, cellSize - 3);
+          }
         }
       }
     }
@@ -122,10 +130,10 @@ function drawComparisonCanvas(canvas, session) {
   const bothPresent = moveHistory.length >= 2 && optimalPath.length >= 2;
   const shift = bothPresent ? Math.max(1, cellSize * 0.08) : 0;
 
-  // 1. Optimal BFS Path in emerald (#16a34a)
+  // 1. Optimal BFS Path in Dusty Blue (#7C9CBF)
   if (optimalPath.length >= 2) {
     ctx.save();
-    ctx.strokeStyle = '#16a34a';
+    ctx.strokeStyle = '#7C9CBF';
     ctx.lineWidth = Math.max(2.2, cellSize * 0.24);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
@@ -141,10 +149,10 @@ function drawComparisonCanvas(canvas, session) {
     ctx.restore();
   }
 
-  // 2. Your Path (moveHistory) in bright indigo/white stroke
+  // 2. Your Path (moveHistory) in Muted Clay / Warm Off-White dashed stroke
   if (moveHistory.length >= 2) {
     ctx.save();
-    ctx.strokeStyle = '#4f46e5';
+    ctx.strokeStyle = '#C08A72';
     ctx.lineWidth = Math.max(2.2, cellSize * 0.22);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
@@ -158,7 +166,7 @@ function drawComparisonCanvas(canvas, session) {
     }
     ctx.stroke();
 
-    ctx.strokeStyle = '#e5e7eb';
+    ctx.strokeStyle = '#E8E6E1';
     ctx.lineWidth = Math.max(1.2, cellSize * 0.12);
     ctx.setLineDash([Math.max(3, cellSize * 0.28), Math.max(2, cellSize * 0.18)]);
     ctx.stroke();
@@ -166,17 +174,19 @@ function drawComparisonCanvas(canvas, session) {
   }
 
   // Crisp S and E markers above path lines
-  ctx.font = `700 ${Math.max(8, Math.floor(cellSize * 0.45))}px ui-monospace, Menlo, Consolas, monospace`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const ch = getGridChar(grid, r, c);
-      if (ch === 'S' || ch === 'E') {
-        const cx = originX + (c + 0.5) * cellSize;
-        const cy = originY + (r + 0.5) * cellSize;
-        ctx.fillStyle = ch === 'S' ? '#a4f0c5' : '#f6d594';
-        ctx.fillText(ch, cx, cy);
+  if (cellSize >= 9) {
+    ctx.font = `700 ${Math.max(8, Math.floor(cellSize * 0.45))}px "Google Sans", system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const ch = getGridChar(grid, r, c);
+        if (ch === 'S' || ch === 'E') {
+          const cx = originX + (c + 0.5) * cellSize;
+          const cy = originY + (r + 0.5) * cellSize;
+          ctx.fillStyle = '#E8E6E1';
+          ctx.fillText(ch, cx, cy);
+        }
       }
     }
   }

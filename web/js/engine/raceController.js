@@ -209,10 +209,10 @@ export function createRaceController({
   function syncMinimapPathsAndActors() {
     const paths = [];
     if (bfsRunner && bfsRunner.status !== 'Exploring' && bfsRunner.path.length > 1) {
-      paths.push({ cells: bfsRunner.path, color: '#38bdf8', widthScale: 0.16 });
+      paths.push({ cells: bfsRunner.path, color: '#7C9CBF', widthScale: 0.16 });
     }
     if (dfsRunner && dfsRunner.status !== 'Exploring' && dfsRunner.path.length > 1) {
-      paths.push({ cells: dfsRunner.path, color: '#f59e0b', widthScale: 0.16, dashed: true });
+      paths.push({ cells: dfsRunner.path, color: '#C08A72', widthScale: 0.16, dashed: true });
     }
 
     const actors = [];
@@ -221,7 +221,7 @@ export function createRaceController({
         row: bfsRunner.floatRow,
         col: bfsRunner.floatCol,
         yaw: bfsRunner.yaw,
-        color: '#38bdf8'
+        color: '#7C9CBF'
       });
     }
     if (dfsRunner) {
@@ -229,7 +229,7 @@ export function createRaceController({
         row: dfsRunner.floatRow,
         col: dfsRunner.floatCol,
         yaw: dfsRunner.yaw,
-        color: '#f59e0b'
+        color: '#C08A72'
       });
     }
 
@@ -316,8 +316,8 @@ export function createRaceController({
     // Load both 3D runners simultaneously (and fetch /api/race if not already prefetched)
     const [data, bfsHero, dfsHero] = await Promise.all([
       prefetchedData ? Promise.resolve(prefetchedData) : api.raceMaze(),
-      characterManager.createHero(bfsHeroId, '#38bdf8'),
-      characterManager.createHero(dfsHeroId, '#f59e0b')
+      characterManager.createHero(bfsHeroId, '#7C9CBF'),
+      characterManager.createHero(dfsHeroId, '#C08A72')
     ]);
 
     if (token !== raceToken) {
@@ -333,15 +333,15 @@ export function createRaceController({
     cols = Math.max(1, Number(maze?.cols) || 10);
     visitedMask = new Uint8Array(rows * cols);
 
-    bfsRunner = createRunnerState('bfs', '#38bdf8', BFS_OFFSET);
+    bfsRunner = createRunnerState('bfs', '#7C9CBF', BFS_OFFSET);
     bfsRunner.hero = bfsHero;
-    bfsRunner.ring = createRunnerRing(0x38bdf8);
+    bfsRunner.ring = createRunnerRing(0x7C9CBF);
     bfsRunner.visitedOrder = Array.isArray(raceData.bfs?.visitedOrder) ? raceData.bfs.visitedOrder : [];
     bfsRunner.path = Array.isArray(raceData.bfs?.path) ? raceData.bfs.path : [];
 
-    dfsRunner = createRunnerState('dfs', '#f59e0b', DFS_OFFSET);
+    dfsRunner = createRunnerState('dfs', '#C08A72', DFS_OFFSET);
     dfsRunner.hero = dfsHero;
-    dfsRunner.ring = createRunnerRing(0xf59e0b);
+    dfsRunner.ring = createRunnerRing(0xC08A72);
     dfsRunner.visitedOrder = Array.isArray(raceData.dfs?.visitedOrder) ? raceData.dfs.visitedOrder : [];
     dfsRunner.path = Array.isArray(raceData.dfs?.path) ? raceData.dfs.path : [];
 
