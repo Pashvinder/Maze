@@ -120,6 +120,10 @@ async function boot() {
   const pauseControlsBtn = document.getElementById('pauseControlsBtn');
   const pauseModeBtn = document.getElementById('pauseModeBtn');
   const pauseMenuBtn = document.getElementById('pauseMenuBtn');
+  const pauseSensitivitySlider = document.getElementById('pauseSensitivitySlider');
+  const pauseSensitivityValue = document.getElementById('pauseSensitivityValue');
+  const pauseInvertYToggle = document.getElementById('pauseInvertYToggle');
+  const cameraStartHint = document.getElementById('cameraStartHint');
 
   const controlsOverlay = document.getElementById('controlsOverlay');
   const controlsCloseBtn = document.getElementById('controlsCloseBtn');
@@ -219,6 +223,21 @@ async function boot() {
   let lastDirectionHighlight = -2;
   let solveDirectionItems = [];
 
+  let cameraHintFadeTimer = null;
+  let cameraHintHideTimer = null;
+  function showCameraStartHint() {
+    if (!cameraStartHint) return;
+    if (cameraHintFadeTimer) clearTimeout(cameraHintFadeTimer);
+    if (cameraHintHideTimer) clearTimeout(cameraHintHideTimer);
+    cameraStartHint.classList.remove('is-hidden', 'is-fading');
+    cameraHintFadeTimer = setTimeout(() => {
+      cameraStartHint.classList.add('is-fading');
+      cameraHintHideTimer = setTimeout(() => {
+        cameraStartHint.classList.add('is-hidden');
+      }, 850);
+    }, 5000);
+  }
+
   function showToast(message, durationMs = 2400) {
     toastBanner.textContent = message;
     toastBanner.classList.add('is-visible');
@@ -290,6 +309,17 @@ async function boot() {
         solveCameraBtn.classList.toggle('is-active', camMode === 'overview');
         replayCameraBtn.textContent = `Camera: ${label}`;
         replayCameraBtn.classList.toggle('is-active', camMode === 'overview');
+      },
+      onPointerLockExit() {
+        if (
+          screenManager.getCurrentScreen() === 'game' &&
+          activeGameView === 'play' &&
+          !isPaused &&
+          !isControlsOpen &&
+          (!currentSession || !currentSession.completed)
+        ) {
+          setPaused(true);
+        }
       },
       onFlyoverSkip() {
         showToast('Flyover skipped', 1400);
@@ -1236,6 +1266,7 @@ async function boot() {
       syncPlayerInputEnabled();
       updateHudTelemetry();
       syncBiomeAmbience();
+      showCameraStartHint();
     },
     onLeave() {
       isOnGameScreen = false;
@@ -1410,6 +1441,31 @@ async function boot() {
     screenManager.goTo('menu');
   });
 
+  // Mouse sensitivity & Invert Y settings (persisted in localStorage)
+  const savedSens = Number(localStorage.getItem('mazequest_mouse_sensitivity'));
+  const initialSens = Number.isFinite(savedSens) && savedSens >= 0.2 && savedSens <= 2.5 ? savedSens : 1.0;
+  const initialInvertY = localStorage.getItem('mazequest_invert_y') === 'true';
+  playerController.setMouseSensitivity(initialSens);
+  playerController.setInvertY(initialInvertY);
+  if (pauseSensitivitySlider) {
+    pauseSensitivitySlider.value = String(initialSens);
+    if (pauseSensitivityValue) pauseSensitivityValue.textContent = `${initialSens.toFixed(1)}x`;
+    pauseSensitivitySlider.addEventListener('input', () => {
+      const val = Number(pauseSensitivitySlider.value);
+      playerController.setMouseSensitivity(val);
+      if (pauseSensitivityValue) pauseSensitivityValue.textContent = `${val.toFixed(1)}x`;
+      localStorage.setItem('mazequest_mouse_sensitivity', String(val));
+    });
+  }
+  if (pauseInvertYToggle) {
+    pauseInvertYToggle.checked = initialInvertY;
+    pauseInvertYToggle.addEventListener('change', () => {
+      const checked = Boolean(pauseInvertYToggle.checked);
+      playerController.setInvertY(checked);
+      localStorage.setItem('mazequest_invert_y', String(checked));
+    });
+  }
+
   controlsCloseBtn.addEventListener('click', () => setControlsOpen(false));
   controlsOverlay.addEventListener('click', (e) => {
     if (e.target === controlsOverlay) {
@@ -1464,6 +1520,14 @@ async function boot() {
     } else if (!isPaused && k === 'c') {
       e.preventDefault();
       playerController.toggleCameraMode();
+    } else if (!isPaused && k === 'v') {
+      e.preventDefault();
+      const fp = playerController.toggleFirstPerson();
+      showToast(fp ? 'First-person view' : 'Third-person view', 1400);
+    } else if (!isPaused && k === 'r') {
+      e.preventDefault();
+      playerController.resetCameraBehindCharacter();
+      showToast('Camera reset', 1200);
     } else if (!isPaused && k === ' ' && (activeGameView === 'solve' || activeGameView === 'race' || activeGameView === 'replay')) {
       e.preventDefault();
       if (activeGameView === 'solve' || activeGameView === 'replay') {
@@ -1595,7 +1659,9 @@ async function boot() {
 
   function animate(now) {
     requestAnimationFrame(animate);
-    const dt = Math.min(0.05, Math.max(0.0001, (now - prevTime) / 1000));
+    const rawDt = Math.max(0.0001, (now - prevTime) / 1000);
+    const dt = Math.min(0.05, rawDt);
+    const skyDt = Math.min(0.35, rawDt);
     prevTime = now;
     const elapsed = now / 1000;
     const torchLightMult = skyEnvironment.getTorchMultiplier();
@@ -1651,7 +1717,7 @@ async function boot() {
       stageController.update(dt, elapsed, torchLightMult);
     }
 
-    skyEnvironment.update(dt, elapsed, {
+    skyEnvironment.update(skyDt, elapsed, {
       biomeId: appState.state.world,
       timeOfDay: appState.state.timeOfDay,
       camera,

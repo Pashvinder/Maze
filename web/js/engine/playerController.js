@@ -8,12 +8,13 @@ const BUMP_DURATION = 0.25;
 const BUMP_COOLDOWN = 0.28;
 const FLYOVER_DURATION = 1.95;
 
-const MIN_PITCH_RAD = THREE.MathUtils.degToRad(18);
-const MAX_PITCH_RAD = THREE.MathUtils.degToRad(68);
+const MIN_PITCH_RAD = THREE.MathUtils.degToRad(-10);
+const MAX_PITCH_RAD = THREE.MathUtils.degToRad(70);
 const DEFAULT_PITCH_RAD = THREE.MathUtils.degToRad(44);
-const MIN_FOLLOW_DIST = 5.5;
+const MIN_FOLLOW_DIST = 3.5;
 const MAX_FOLLOW_DIST = 18.0;
 const DEFAULT_FOLLOW_DIST = 9.6;
+const FIRST_PERSON_EYE_HEIGHT = 1.55;
 
 const DIR_DELTAS = {
   UP: { dr: -1, dc: 0, dx: 0, dz: -1, yaw: Math.PI },
@@ -112,10 +113,17 @@ export function createPlayerController({
   let shakeDx = 0;
   let shakeDz = 0;
 
-  // Camera state (Follow Orbit + Overview Zoom)
+  // Camera state (Follow Orbit + Overview Zoom + First-Person)
   let cameraMode = 'follow'; // 'follow' | 'overview'
+  let firstPerson = false;
   let flyoverActive = false;
   let flyoverT = 0;
+
+  let mouseSensitivity = 1.0;
+  let invertY = false;
+  let pointerLockSupported = Boolean(domElement && typeof domElement.requestPointerLock === 'function');
+  let isPointerLocked = false;
+  let suppressPointerLockPause = false;
 
   let camYaw = 0;
   let targetCamYaw = 0;
@@ -283,6 +291,17 @@ export function createPlayerController({
   }
 
   function computeFollowPose(pos, outCam, outLook, dt = 0) {
+    if (firstPerson) {
+      const eyeY = FIRST_PERSON_EYE_HEIGHT;
+      outCam.set(pos.x, eyeY, pos.z);
+      const cosPitch = Math.cos(camPitch);
+      const fwdX = -Math.sin(camYaw) * cosPitch;
+      const fwdY = -Math.sin(camPitch);
+      const fwdZ = -Math.cos(camYaw) * cosPitch;
+      outLook.set(pos.x + fwdX * 4.0, eyeY + fwdY * 4.0, pos.z + fwdZ * 4.0);
+      return;
+    }
+
     const targetLookX = pos.x + lookAheadX;
     const targetLookY = 1.05;
     const targetLookZ = pos.z + lookAheadZ;
@@ -390,6 +409,36 @@ export function createPlayerController({
       callbacks.onCameraModeChange(cameraMode);
     }
     return cameraMode;
+  }
+
+  function setFirstPerson(enabled) {
+    const next = Boolean(enabled);
+    if (firstPerson === next) return;
+    firstPerson = next;
+    if (firstPerson && cameraMode !== 'follow') {
+      setCameraMode('follow');
+    }
+    if (callbacks.onFirstPersonChange) {
+      callbacks.onFirstPersonChange(firstPerson);
+    }
+  }
+
+  function toggleFirstPerson() {
+    setFirstPerson(!firstPerson);
+    return firstPerson;
+  }
+
+  function resetCameraBehindCharacter() {
+    if (flyoverActive) {
+      skipFlyover(true);
+    }
+    if (cameraMode !== 'follow') {
+      setCameraMode('follow');
+    }
+    targetCamYaw = normalizeAngle(facingYaw + Math.PI);
+    targetCamPitch = DEFAULT_PITCH_RAD;
+    targetCamDist = DEFAULT_FOLLOW_DIST;
+    manualOrbitCooldown = 0;
   }
 
   function toggleCameraMode() {
@@ -745,9 +794,69 @@ export function createPlayerController({
     return Boolean(orbitControlEnabled && (session || externalMode));
   }
 
+  function applyLookDelta(dx, dy) {
+    if (flyoverActive) {
+      skipFlyover(true);
+    }
+    if (cameraMode === 'follow') {
+      const sens = mouseSensitivity;
+      const yawSens = 0.0045 * sens;
+      const pitchSens = 0.0038 * sens * (invertY ? -1 : 1);
+      targetCamYaw = normalizeAngle(targetCamYaw - dx * yawSens);
+      targetCamPitch = Math.max(MIN_PITCH_RAD, Math.min(MAX_PITCH_RAD, targetCamPitch + dy * pitchSens));
+      manualOrbitCooldown = 2.4;
+    }
+  }
+
+  function exitPointerLock() {
+    if (document.pointerLockElement === domElement && document.exitPointerLock) {
+      suppressPointerLockPause = true;
+      try {
+        document.exitPointerLock();
+      } catch {
+        suppressPointerLockPause = false;
+      }
+    }
+  }
+
+  function handlePointerLockChange() {
+    const locked = Boolean(domElement && document.pointerLockElement === domElement);
+    const wasLocked = isPointerLocked;
+    isPointerLocked = locked;
+    if (domElement) {
+      domElement.style.cursor = locked ? 'none' : 'default';
+    }
+    if (wasLocked && !locked) {
+      if (suppressPointerLockPause) {
+        suppressPointerLockPause = false;
+      } else if (callbacks.onPointerLockExit) {
+        callbacks.onPointerLockExit();
+      }
+    }
+  }
+
+  function handlePointerLockError() {
+    pointerLockSupported = false;
+    isPointerLocked = false;
+  }
+
   function handlePointerDown(e) {
     if (!canUseMazeMouseCamera()) return;
     if (e.button !== 0 && e.button !== 2) return;
+
+    if (pointerLockSupported && e.button === 0 && document.pointerLockElement !== domElement) {
+      try {
+        const res = domElement.requestPointerLock();
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {
+            pointerLockSupported = false;
+          });
+        }
+        return;
+      } catch {
+        pointerLockSupported = false;
+      }
+    }
 
     isDraggingOrbit = true;
     orbitPointerId = e.pointerId;
@@ -765,6 +874,19 @@ export function createPlayerController({
   }
 
   function handlePointerMove(e) {
+    if (isPointerLocked) {
+      if (!canUseMazeMouseCamera()) {
+        exitPointerLock();
+        return;
+      }
+      const dx = e.movementX || 0;
+      const dy = e.movementY || 0;
+      if (dx !== 0 || dy !== 0) {
+        applyLookDelta(dx, dy);
+      }
+      return;
+    }
+
     if (!isDraggingOrbit) return;
     if (orbitPointerId !== null && e.pointerId !== orbitPointerId) return;
     if (!canUseMazeMouseCamera()) {
@@ -786,11 +908,7 @@ export function createPlayerController({
       if (dragAccumDist > 2 && domElement) {
         domElement.style.cursor = 'grabbing';
       }
-      const yawSens = 0.0068;
-      const pitchSens = 0.0052;
-      targetCamYaw = normalizeAngle(targetCamYaw - dx * yawSens);
-      targetCamPitch = Math.max(MIN_PITCH_RAD, Math.min(MAX_PITCH_RAD, targetCamPitch + dy * pitchSens));
-      manualOrbitCooldown = 2.4;
+      applyLookDelta(dx, dy);
     }
   }
 
@@ -843,6 +961,8 @@ export function createPlayerController({
   window.addEventListener('keyup', handleKeyUp);
   window.addEventListener('blur', handleBlur);
   document.addEventListener('visibilitychange', handleVisibilityChange);
+  document.addEventListener('pointerlockchange', handlePointerLockChange);
+  document.addEventListener('pointerlockerror', handlePointerLockError);
   if (domElement) {
     domElement.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('pointermove', handlePointerMove);
@@ -872,11 +992,16 @@ export function createPlayerController({
     lookAheadX += (goalAheadX - lookAheadX) * aheadAlpha;
     lookAheadZ += (goalAheadZ - lookAheadZ) * aheadAlpha;
 
+    // Hide character body in first-person view
+    heroGroup.visible = !(firstPerson && cameraMode === 'follow' && !flyoverActive);
+
     // Gentle auto-alignment drift behind hero when walking forward continuously without manual dragging
     if (
       cameraMode === 'follow' &&
+      !firstPerson &&
       !flyoverActive &&
       !isDraggingOrbit &&
+      !isPointerLocked &&
       manualOrbitCooldown <= 0 &&
       isMoving &&
       lastMoveLocalAxis === 'FWD'
@@ -1080,10 +1205,13 @@ export function createPlayerController({
   }
 
   function dispose() {
+    exitPointerLock();
     window.removeEventListener('keydown', handleKeyDown);
     window.removeEventListener('keyup', handleKeyUp);
     window.removeEventListener('blur', handleBlur);
     document.removeEventListener('visibilitychange', handleVisibilityChange);
+    document.removeEventListener('pointerlockchange', handlePointerLockChange);
+    document.removeEventListener('pointerlockerror', handlePointerLockError);
     if (domElement) {
       domElement.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('pointermove', handlePointerMove);
@@ -1107,6 +1235,7 @@ export function createPlayerController({
     if (!orbitControlEnabled) {
       isDraggingOrbit = false;
       orbitPointerId = null;
+      exitPointerLock();
       if (domElement) {
         domElement.style.cursor = 'default';
       }
@@ -1125,6 +1254,18 @@ export function createPlayerController({
     skipFlyover,
     setCameraMode,
     toggleCameraMode,
+    setFirstPerson,
+    toggleFirstPerson,
+    isFirstPerson: () => firstPerson,
+    resetCameraBehindCharacter,
+    setMouseSensitivity: (val) => {
+      const n = Number(val);
+      if (Number.isFinite(n) && n > 0) mouseSensitivity = n;
+    },
+    setInvertY: (val) => {
+      invertY = Boolean(val);
+    },
+    exitPointerLock,
     setInputEnabled,
     setOrbitEnabled,
     resolveDirection,
@@ -1134,6 +1275,7 @@ export function createPlayerController({
     getCameraOrbit: () => ({
       yaw: Number(camYaw.toFixed(4)),
       pitch: Number(camPitch.toFixed(4)),
+      pitchDeg: Number(((camPitch * 180) / Math.PI).toFixed(1)),
       dist: Number(camDist.toFixed(3)),
       pullDist: Number(currentPullDist.toFixed(3)),
       overviewZoom: Number(overviewZoom.toFixed(3)),

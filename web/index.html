@@ -258,6 +258,17 @@
         <div class="eyebrow">Session Paused</div>
         <h2 id="pauseTitle" class="panel-title modal-title">Paused</h2>
         <div class="modal-actions-stack">
+          <div class="pause-settings-group">
+            <label class="pause-setting-row" for="pauseSensitivitySlider">
+              <span>Mouse Sensitivity</span>
+              <span id="pauseSensitivityValue" class="pause-setting-value">1.0x</span>
+            </label>
+            <input id="pauseSensitivitySlider" type="range" class="range-input" min="0.2" max="2.5" step="0.1" value="1.0" />
+            <label class="pause-setting-toggle" for="pauseInvertYToggle">
+              <span>Invert Y</span>
+              <input id="pauseInvertYToggle" type="checkbox" />
+            </label>
+          </div>
           <button id="pauseResumeBtn" type="button" class="btn btn-primary">Resume (Esc)</button>
           <button id="pauseRestartBtn" type="button" class="btn">Restart Same Maze</button>
           <button id="pauseGraphicsBtn" type="button" class="btn">Graphics: High</button>
@@ -271,6 +282,9 @@
     </div>
 
     <!-- Bottom Controls Hint Strip -->
+    <div id="cameraStartHint" class="camera-start-hint is-hidden" aria-live="polite">
+      Mouse: look | Scroll: zoom | V: first person | R: reset view | Esc: pause
+    </div>
     <footer id="gameControlsHint" class="controls-hint">
       <span>WASD / Arrows: Move</span>
       <span class="sep">|</span>
