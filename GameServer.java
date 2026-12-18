@@ -18,6 +18,8 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Built-in HTTP server exposing the MazeQuest 3D REST API and serving static files from web/.
@@ -28,6 +30,7 @@ public class GameServer {
 
     private static final Object STATE_LOCK = new Object();
     private static HttpServer server = null;
+    private static ExecutorService serverExecutor = null;
     private static Maze currentMaze = LevelGenerator.generateByDifficulty(10, 10, "MEDIUM");
     private static GameSession currentSession = null;
     private static String leaderboardPath = GameSession.DEFAULT_LEADERBOARD_PATH;
@@ -71,7 +74,8 @@ public class GameServer {
             HttpServer newServer = HttpServer.create(new InetSocketAddress(port), 0);
             newServer.createContext("/api/", new ApiHandler());
             newServer.createContext("/", new StaticHandler());
-            newServer.setExecutor(null);
+            serverExecutor = Executors.newFixedThreadPool(8);
+            newServer.setExecutor(serverExecutor);
             newServer.start();
             server = newServer;
             return server;
@@ -88,6 +92,10 @@ public class GameServer {
             if (server != null) {
                 server.stop(0);
                 server = null;
+            }
+            if (serverExecutor != null) {
+                serverExecutor.shutdownNow();
+                serverExecutor = null;
             }
             currentSession = null;
         }
